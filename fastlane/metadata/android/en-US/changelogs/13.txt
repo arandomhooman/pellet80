@@ -1,0 +1,3 @@
+- Initial public release of Pellet80.
+- Supports Pac-Man, Ms. Pac-Man, and Pac-Man Plus (bring your own MAME / FBNeo ROM zips).
+- Offline zero-dependency Android build (~85 KB) with AudioWorklet WSG audio, per-game speedup mod, sliding D-pad, swipe and gamepad controls, tablet landscape layout, auto-resume, DIP switches, CRT scanlines, and haptics.

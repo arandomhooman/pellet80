@@ -1,0 +1,6 @@
+- Landscape layout for tablets, foldables, and Android handhelds (full-height centered maze with side controls)
+- One-handed D-pad alignment in SETTINGS: CENTER, LEFT, RIGHT, or HIDDEN
+- Power-pellet haptic buzz and instant caught-by-ghost death haptic
+- Per-game SPEEDUP (ORIGINAL / FAST) setting and CRT SCANLINES in ADVANCED SETTINGS
+- Fixed audio resume when leaving and rejoining a game
+- Bare zero-dependency native shell (~80 KB APK, zero INTERNET permission)

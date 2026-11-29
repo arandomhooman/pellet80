@@ -1,0 +1,112 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+
+      - name: Install dependencies & test
+        run: |
+          npm ci
+          npm test
+
+      - name: Build web assets & sync Android
+        run: |
+          npm run build
+          npm run sync
+
+      - name: Configure release signing (if secrets are set)
+        id: sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/release.keystore
+            node -e '
+              const fs = require("node:fs");
+              const esc = (s) => s.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/([=:])/g, "\\$1").replace(/^[ \t]/, "\\$&");
+              const out = [
+                "storeFile=release.keystore",
+                "storePassword=" + esc(process.env.KEYSTORE_PASSWORD),
+                "keyAlias=" + esc(process.env.KEY_ALIAS),
+                "keyPassword=" + esc(process.env.KEY_PASSWORD),
+              ].join("\n") + "\n";
+              fs.writeFileSync("android/keystore.properties", out, { mode: 0o600 });
+            '
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Android APK
+        run: |
+          chmod +x android/gradlew
+          if [ "${{ steps.sign.outputs.signed }}" = "true" ]; then
+            ./android/gradlew -p android assembleRelease
+            cp android/app/build/outputs/apk/release/app-release.apk Pellet80-release.apk
+          else
+            ./android/gradlew -p android assembleRelease assembleDebug
+            cp android/app/build/outputs/apk/release/app-release-unsigned.apk Pellet80-release-unsigned.apk
+            cp android/app/build/outputs/apk/debug/app-debug.apk Pellet80-debug.apk
+          fi
+          ls -lh Pellet80-*.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pellet80-apk
+          path: Pellet80-*.apk
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') && needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Pellet80-apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: Pellet80-*.apk

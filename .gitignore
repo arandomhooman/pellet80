@@ -1,0 +1,32 @@
+node_modules
+dist
+android/app/build
+android/build
+android/**/build/
+android/.gradle
+android/local.properties
+local.properties
+*.apk
+*.aab
+
+# Python caches
+__pycache__/
+*.pyc
+
+# Signing keys (backed up outside the repo)
+*.keystore
+*.jks
+keystore.properties
+
+# Logs and scratch files
+*.log
+*.tmp
+*.bak
+*.swp
+scratch/
+tmp/
+.vite/
+.env
+.env.*
+Thumbs.db
+.DS_Store

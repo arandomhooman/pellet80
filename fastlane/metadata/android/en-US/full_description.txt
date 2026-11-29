@@ -1,0 +1,13 @@
+Small (~80 KB) offline Android emulator for Midway's 1980-1982 arcade hardware (Pac-Man, Ms. Pac-Man, Pac-Man Plus).
+
+Features:
+- Real Z80 hardware, 3-voice WSG audio, cabinet DIP switches, and persistent high scores
+- Per-game speedup mod (pacfast.6f)
+- Auto-save and instant resume
+- Swipe controls, optional D-pad, Bluetooth/USB gamepads, and landscape tablet layout
+- Optional CRT scanlines and haptics
+- Offline only (no INTERNET permission, no ads, no analytics)
+
+Bring your own MAME / FBNeo ROM zips (pacman.zip, mspacman.zip, pacplus.zip; split sets may also need puckman.zip). No copyrighted ROMs, graphics, or audio are included.
+
+Unofficial open-source project, not affiliated with Bandai Namco Entertainment Inc.

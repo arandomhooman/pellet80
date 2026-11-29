@@ -1,0 +1,241 @@
+@font-face {
+  font-family: 'Press Start 2P';
+  src: url('../assets/fonts/PressStart2P.woff2') format('woff2');
+  font-display: block;
+}
+html, body {
+  margin: 0; height: 100%; background: #000; overflow: hidden;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent; overscroll-behavior: none;
+}
+body {
+  display: flex; flex-direction: column; align-items: center;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  box-sizing: border-box;
+  font-family: 'Press Start 2P', monospace; color: #dedeff;
+}
+#stage { position: relative; flex: none; line-height: 0; }
+canvas { display: block; image-rendering: pixelated; flex: none; }
+#crt { display: none; position: absolute; inset: 0; pointer-events: none; }
+body.crt #crt {
+  display: block;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 2px,
+    rgba(0, 0, 0, 0.34) 2px,
+    rgba(0, 0, 0, 0.34) 3px
+  );
+  box-shadow: inset 0 0 26px rgba(0, 0, 0, 0.55);
+}
+body.crt #screen { filter: contrast(1.06) brightness(1.06); }
+/* One row that fits phones from 320 CSS px: buttons at least 48 px tall, with real gaps; font, padding and gaps shrink
+   with the width. The two .gap spacers split it into three zones (left: TEST / SKIP, middle: QUIT or COIN 1P 2P,
+   right: SET SOUND PAUSE), so the destructive buttons sit far from PAUSE / RESUME. src/ui.ts picks the buttons. */
+#bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px min(8px, 1.6vw); width: 100%; flex: none;
+  padding: 6px min(8px, 1.5vw); box-sizing: border-box;
+}
+#bar .gap { flex: 1 1 0; min-width: 0; }
+#bar button {
+  font: inherit; font-size: min(10px, 2.2vw); color: #dedeff; background: #000; white-space: nowrap;
+  border: 2px solid #2121ff; border-radius: 6px; min-height: 48px; min-width: min(48px, 11vw);
+  padding: 0 min(8px, 1.2vw); flex: none;
+  /* buttons that do not fit wrap onto a second row; main.ts fitPad() (or resize() with PAD hidden) makes room */
+}
+#bar button[hidden] { display: none; }
+/* the service switch: lit red while ON */
+#testBtn { border-color: #de9751; color: #de9751; }
+#testBtn.on { background: #ff0000; border-color: #ff0000; color: #000; }
+/* QUIT and the start buttons over a saved game ask twice: armed = filled (pink for 1P / 2P, also over a lit lamp) */
+#quitBtn { border-color: #ff0000; }
+#quitBtn.confirm { background: #ff0000; color: #000; }
+/* start-button lamps (0x5004 / 0x5005) */
+#bar button.lamp { background: #ffff00; border-color: #ffff00; color: #000; box-shadow: 0 0 8px #ffff00; }
+#bar button.confirm:not(#quitBtn) { background: #ffb8de; border-color: #ffb8de; color: #000; box-shadow: 0 0 8px #ffb8de; }
+#bar button:disabled { opacity: .35; }
+#bar button.lamp:disabled { opacity: 1; }
+#pad { flex: 1; display: grid; place-items: center; align-content: center; gap: 12px; width: 100%; min-height: 0; box-sizing: border-box; }
+body:not(.land)[data-pad="left"] #pad { justify-items: start; padding-left: 18px; }
+body:not(.land)[data-pad="right"] #pad { justify-items: end; padding-right: 18px; }
+/* RESUME LEVEL: CONT on the bar while a saved game is offered (start screens) */
+#bar #contBtn { border-color: #ffff00; color: #ffff00; }
+.dpad {
+  --s: min(24vw, 9vh, 96px);
+  display: grid; grid-template-columns: repeat(3, var(--s)); grid-template-rows: repeat(3, var(--s)); gap: 6px;
+}
+.btn {
+  border: 3px solid #2121ff; border-radius: 14px; background: #000;
+  display: grid; place-items: center; color: #2121ff; font-size: calc(var(--s) * 0.32);
+}
+.btn.on { background: #2121ff; color: #000; }
+.btn[data-dir="0"] { grid-area: 1 / 2; } .btn[data-dir="1"] { grid-area: 2 / 1; }
+.btn[data-dir="2"] { grid-area: 3 / 2; } .btn[data-dir="3"] { grid-area: 2 / 3; }
+body.nopad .dpad { display: none; }
+
+/* Landscape / tablet / handheld layout: full-height maze centered, controls on the sides.
+   PAD = LEFT puts the D-pad on the left side (classic handheld feel) and buttons on the right. */
+body.land {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  align-items: center;
+  justify-items: center;
+}
+body.land #stage { grid-area: 1 / 2; }
+body.land #bar {
+  grid-area: 1 / 1;
+  flex-direction: column; flex-wrap: nowrap; justify-content: safe center; align-items: stretch;
+  width: auto; max-width: 100%; max-height: 100%; overflow: auto;
+  touch-action: pan-y; overscroll-behavior: contain;
+  gap: 10px; padding: 12px;
+}
+body.land #bar .gap { display: none; }
+body.land #bar button {
+  min-width: min(124px, 19vw); min-height: 46px;
+  font-size: min(10px, 1.7vw); padding: 0 12px;
+}
+@media (max-height: 480px) {
+  body.land #bar { gap: 6px; padding: 8px; }
+  body.land #bar button { min-height: 36px; }
+}
+body.land #pad {
+  grid-area: 1 / 3;
+  height: 100%; width: 100%; padding: 12px;
+  justify-items: center; align-items: center;
+}
+body.land[data-pad="left"] #pad { grid-area: 1 / 1; }
+body.land[data-pad="left"] #bar { grid-area: 1 / 3; }
+body.land:not(.short)[data-pad="center"] { grid-template-rows: auto minmax(0, 1fr); }
+body.land:not(.short)[data-pad="center"] #bar { grid-area: 1 / 1 / 3 / 2; }
+body.land:not(.short)[data-pad="center"] #stage { grid-area: 1 / 2; margin-top: 6px; }
+body.land:not(.short)[data-pad="center"] #pad { grid-area: 2 / 2; width: 100%; height: 100%; padding: 6px 12px; }
+body.land.nopad #pad { display: none; }
+
+/* a short note over the maze (QUIT? / a new game over a saved one); taps go through it */
+#toast {
+  position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); z-index: 5; pointer-events: none;
+  width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; padding: 12px 14px;
+  background: #000; border: 2px solid #ffb8de; border-radius: 6px; color: #ffb8de;
+  font-size: min(10px, 2.5vw); line-height: 1.8; text-align: center;
+}
+#toast[hidden] { display: none; }
+
+/* SETTINGS & MANAGE ROMS overlays: full-screen scrollable arcade dialogs. */
+#dip, #roms {
+  position: fixed; inset: 0; background: #000; z-index: 10; box-sizing: border-box; overflow: auto;
+  padding: max(18px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  font-size: min(10px, 2.5vw); line-height: 1.8; touch-action: pan-y; overscroll-behavior: contain;
+}
+#roms { z-index: 25; }
+#dip[hidden], #roms[hidden] { display: none; }
+#dip h1, #roms h1 { font-size: 13px; color: #ffff00; margin: 0 0 14px; font-weight: normal; }
+#dip h2, #roms h2 { font-size: 11px; color: #ffff00; margin: 22px 0 12px; font-weight: normal; }
+#dip .row, #roms .row { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+/* the "?" follows its label; the value button sits at the right edge */
+#dip .label, #roms .label { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+#dip .ask { margin-right: auto; }
+#dip button, #roms button {
+  font: inherit; font-size: min(10px, 2.5vw); color: #dedeff; background: #000;
+  border: 2px solid #2121ff; border-radius: 6px; padding: 8px; flex: none;
+}
+#dip button:disabled, #roms button:disabled { opacity: .35; }
+#dip .danger { border-color: #ff0000; color: #ff6b6b; }
+#dip .danger.confirm { background: #ff0000; color: #000; }
+#dip .ask { width: 40px; height: 40px; padding: 0; color: #47b8ff; }
+#dip .ask.open { border-color: #47b8ff; background: #47b8ff; color: #000; }
+#dip .val { min-width: min(140px, 34vw); min-height: 44px; }
+#dip .help, #roms .help { font-size: min(9px, 2.3vw); line-height: 1.8; color: #47b8ff; margin: -2px 0 14px; }
+#dip .help[hidden] { display: none; }
+#dip .note, #roms .note { font-size: min(9px, 2.3vw); line-height: 1.7; color: #ffb8de; margin: 20px 0 0; }
+#dip .build { font-size: min(8px, 2.1vw); line-height: 1.7; color: #dedeff; opacity: .7; margin: 10px 0 0; overflow-wrap: anywhere; }
+#dip .done, #roms .done { margin-top: 16px; width: 100%; min-height: 48px; color: #ffff00; border-color: #ffff00; }
+#roms .rom-card { border: 2px solid #2121ff; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+#roms .rom-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+#roms .rom-title { font-size: min(11px, 2.8vw); }
+#roms .rom-title.pac { color: #ffff00; }
+#roms .rom-title.ms { color: #ffb8de; }
+#roms .rom-title.plus { color: #39ff14; }
+#roms .rom-state { font-size: min(9px, 2.2vw); color: #dedeff; opacity: .75; }
+#roms .rom-state.ok { color: #00ff00; opacity: 1; }
+#roms .rom-state.part { color: #ffb851; opacity: 1; }
+#roms .rom-miss { font-size: min(8px, 2.1vw); color: #47b8ff; line-height: 1.7; margin: 4px 0 0; overflow-wrap: anywhere; }
+#roms .rom-actions { display: flex; gap: 8px; margin-top: 10px; }
+#roms .rom-actions button { min-height: 42px; flex: 1; }
+#roms .danger { border-color: #ff0000; color: #ff6b6b; }
+#roms .danger.confirm { background: #ff0000; color: #000; }
+#roms .act { border-color: #47b8ff; color: #47b8ff; width: 100%; min-height: 48px; margin-top: 8px; }
+#roms .rom-status {
+  margin: 0 0 12px; font-size: min(8.5px, 2.2vw); line-height: 1.7; text-align: center;
+  padding: 10px 12px; border: 2px solid #47b8ff; border-radius: 8px; color: #47b8ff;
+}
+#roms .rom-status.ok { border-color: #00ff00; color: #00ff00; }
+#roms .rom-status.warn { border-color: #ffb851; color: #ffb851; }
+#roms .rom-status.err { border-color: #ffb8de; color: #ffb8de; }
+
+/* game picker (app UI): two big buttons over everything (plus BYO import controls when unbundled).
+   Uses margin: auto on .pick-inner instead of justify-content: center so short viewports never clip the top. */
+#picker {
+  position: fixed; inset: 0; background: #000; z-index: 20; display: flex; flex-direction: column;
+  overflow: auto; touch-action: pan-y; overscroll-behavior: contain;
+  padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); box-sizing: border-box;
+}
+#picker[hidden] { display: none; }
+#picker .pick-inner {
+  margin: auto; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 22px; flex-shrink: 0;
+}
+#pickHead { text-align: center; margin-bottom: 4px; flex-shrink: 0; }
+#pickHead[hidden] { display: none; }
+#pickHead .pick-title { font-size: min(17px, 4.8vw); color: #ffff00; letter-spacing: 1px; margin-bottom: 8px; }
+#pickHead .pick-sub { font-size: min(9px, 2.3vw); color: #47b8ff; }
+#picker .pick-inner > button {
+  font: inherit; font-size: min(16px, 4.6vw); color: #ffff00; background: #000; width: min(320px, 100%);
+  min-height: 72px; border: 3px solid #2121ff; border-radius: 10px; padding: 12px 14px; flex-shrink: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+}
+#picker #pickMs { color: #ffb8de; }
+#picker #pickPlus { color: #39ff14; }
+#picker .pick-inner > button[hidden] { display: none; }
+#picker .pick-inner > button.last { border-color: #ffff00; box-shadow: 0 0 10px #ffff00; }
+#picker .pick-inner > button.empty { border-style: dashed; opacity: .72; }
+#picker .pick-tag { font-size: min(8.5px, 2.2vw); letter-spacing: 0.4px; color: #47b8ff; }
+#picker .pick-tag[hidden] { display: none; }
+#picker .pick-tag.ok { color: #00ff00; }
+#picker .pick-tag.part { color: #ffb851; }
+#picker .pick-tag.saved { color: #ffff00; }
+#byoTools { width: min(320px, 100%); display: flex; flex-direction: column; gap: 12px; flex-shrink: 0; }
+#byoTools[hidden] { display: none; }
+#byoTools .byo-row { display: flex; gap: 8px; align-items: stretch; }
+#byoTools button {
+  font: inherit; font-size: min(10px, 2.5vw); color: #47b8ff; background: #000;
+  border: 2px solid #47b8ff; border-radius: 8px; min-height: 48px; padding: 0 10px;
+}
+#byoTools #importBtn { flex: 1; color: #dedeff; border-color: #47b8ff; }
+#byoTools .ask { width: 48px; padding: 0; flex: none; }
+#byoTools .ask.open { background: #47b8ff; color: #000; }
+#byoTools #manageBtn { flex: none; border-color: #2121ff; color: #dedeff; }
+#byoTools #manageBtn[hidden] { display: none; }
+#byoStatus {
+  margin: 0; font-size: min(8.5px, 2.2vw); line-height: 1.7; text-align: center;
+  padding: 10px 12px; border: 2px solid #47b8ff; border-radius: 8px; color: #47b8ff;
+}
+#byoStatus[hidden] { display: none; }
+#byoStatus.ok { border-color: #00ff00; color: #00ff00; }
+#byoStatus.warn { border-color: #ffb851; color: #ffb851; }
+#byoStatus.err { border-color: #ffb8de; color: #ffb8de; }
+#byoHelp {
+  font-size: min(8.5px, 2.2vw); line-height: 1.8; color: #dedeff;
+  border: 2px solid #2121ff; border-radius: 8px; padding: 12px; box-sizing: border-box;
+  user-select: text; -webkit-user-select: text; -webkit-touch-callout: default;
+  touch-action: auto; cursor: text;
+}
+#byoHelp * { user-select: text; -webkit-user-select: text; }
+#byoHelp::selection, #byoHelp *::selection { background: #47b8ff; color: #000; }
+#byoHelp[hidden] { display: none; }
+#byoHelp p { margin: 0 0 8px; overflow-wrap: anywhere; }
+#byoHelp p:last-child { margin-bottom: 0; }
+#byoHelp .hl-hi { color: #47b8ff; }
+#byoHelp .hl-zip { color: #47b8ff; text-decoration: underline; text-underline-offset: 2px; }
+#byoHelp .hl-pac { color: #ffff00; }
+#byoHelp .hl-ms { color: #ffb8de; }
+#byoHelp .hl-plus { color: #39ff14; }

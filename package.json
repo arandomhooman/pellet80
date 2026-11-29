@@ -1,0 +1,21 @@
+{
+  "name": "pellet80",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "sync": "node tools/sync_android.mjs",
+    "test": "node test/ui.ts && node test/romset.ts && node test/audio-worklet.ts",
+    "apk": "npm test && npm run build && npm run sync && node -e \"import('node:child_process').then(m=>process.exit(m.spawnSync(process.platform==='win32'?'android\\\\gradlew.bat':'./android/gradlew',['-p','android','assembleRelease'],{stdio:'inherit',shell:process.platform==='win32'}).status??1))\"",
+    "apk:debug": "npm test && npm run build && npm run sync && node -e \"import('node:child_process').then(m=>process.exit(m.spawnSync(process.platform==='win32'?'android\\\\gradlew.bat':'./android/gradlew',['-p','android','assembleDebug'],{stdio:'inherit',shell:process.platform==='win32'}).status??1))\""
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8"
+  }
+}
