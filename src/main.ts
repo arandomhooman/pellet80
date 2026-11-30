@@ -54,4 +54,5 @@ const PICKER_PATIENCE_MS = 2000;
   showPicker();
   syncUi();
   resize();
+  document.body.classList.remove('booting');   // the picker now covers the controller
 })();
