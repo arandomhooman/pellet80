@@ -140,7 +140,7 @@ export const SECTIONS = {
       const armed = await h.check(`${label}-clear-armed`);
       h.expect(/CLEAR ALL\?/.test(armed.dom.roms), 'CLEAR ALL arms on the first tap');
       await p.click('#roms .act.danger');
-      await p.waitFor(`!/CLEAR ALL[?]/.test(document.getElementById('roms').innerText)`, 5000, 'CLEAR ALL');
+      await p.waitFor(`!/CLEAR ALL[?]|REMOVING[.]/.test(document.getElementById('roms').innerText)`, 5000, 'CLEAR ALL');
       const done = await h.check(`${label}-cleared`, { idb: true });
       h.expect(Object.keys(done.idb.chips).length === 0, 'CLEAR ALL empties the ROM store');
       await p.click('#roms .done');
