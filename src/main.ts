@@ -7,7 +7,7 @@
 import './style.css';
 import { syncUi } from './app/bar.ts';
 import { setFrameWork } from './app/clock.ts';
-import { wireAudioUnlock, wireBarButtons, wireKeyboard, wireSteering } from './app/controls.ts';
+import { wireAudioUnlock, wireBarButtons, wireKeyboard, wireSteering, wireTapGuard } from './app/controls.ts';
 import { presentBoard, stepBoard } from './app/frame.ts';
 import { resize } from './app/layout.ts';
 import { wireLifecycle } from './app/lifecycle.ts';
@@ -24,8 +24,10 @@ sound.setVolume(settings.volume / 100);
 setFrameWork({ step: stepBoard, present: presentBoard });
 
 // Listeners on the same target run in the order they are registered, and some of these share the window's keydown
-// and pointerup: the audio unlock comes first, the steering last.
+// and pointerup: the audio unlock comes first, the steering last. The tap guard listens in the capture phase, so it
+// sees every click before the buttons do.
 addEventListener('resize', resize);
+wireTapGuard();
 wireLifecycle();
 wireAudioUnlock();
 wireBarButtons();

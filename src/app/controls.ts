@@ -23,6 +23,31 @@ export function wireAudioUnlock() {
   addEventListener('keydown', () => { void sound.unlock(); });
 }
 
+/** A tap's click goes to the button under the finger when it lifts, which need not be the one it pressed. CONT, the
+ *  cabinet switches and a tap that skips the self-test act on the press and change the bar at once (CONT brings up
+ *  the pause bar, with SOUND or RESUME where CONT was), and the bar can also change under a resting finger when a
+ *  game ends. A click that lands on a different button from the one its pointer pressed is dropped. Each pointer is
+ *  followed on its own, so a tap on PAUSE while another finger holds the D-pad still counts. Clicks from the
+ *  keyboard or accessibility services (detail 0), and clicks whose press was not seen, pass. */
+export function wireTapGuard() {
+  const pressedOn = new Map<number, Element | null>();   // pointerId -> the button its press began on
+  const buttonOf = (t: EventTarget | null) => (t instanceof Element ? t.closest('button') : null);
+  addEventListener('pointerdown', (e) => {
+    pressedOn.set(e.pointerId, buttonOf(e.target));
+    if (pressedOn.size > 16) pressedOn.delete(pressedOn.keys().next().value!);   // pointers that never clicked
+  }, true);
+  addEventListener('click', (e) => {
+    const id = (e as PointerEvent).pointerId;
+    if (e.detail === 0 || !pressedOn.has(id)) return;
+    const pressed = pressedOn.get(id);
+    pressedOn.delete(id);
+    if (buttonOf(e.target) !== pressed) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+    }
+  }, true);
+}
+
 /** The cabinet's switches (COIN, 1P, 2P, TEST, rack test) act on pointerdown: a synthetic or multi-finger touch
  *  never produces a click, and the hidden-picture sequence needs TEST flipped while both starts are held. */
 function onPress(button: HTMLElement, action: () => void) {
