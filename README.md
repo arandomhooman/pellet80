@@ -62,6 +62,8 @@ npm run sync
 ./android/gradlew -p android assembleRelease
 ```
 
+`npm run apk` runs the last four. `npm run sync` and the Android build both stop with a message when the web app they would use is older than its sources, so a build from Android Studio needs `npm run build && npm run sync` first.
+
 Optional local signing via `android/keystore.properties` (gitignored):
 
 ```properties
@@ -70,6 +72,14 @@ storePassword=...
 keyAlias=release
 keyPassword=...
 ```
+
+## Source layout
+
+- `src/board/`: the emulated hardware. The bus and memory map (`board.ts`), the cabinet's switches and the status read from RAM (`machine.ts`), ROM matching and decoding (`romset.ts`, `zip.ts`, `romstore.ts`), tile and sprite drawing (`gfx.ts`, `render.ts`) and the WSG synthesizer (`worklet-core.ts`).
+- `src/z80/`: the Z80 interpreter.
+- `src/app/`: the app around the cabinet. Shared state, layout, the bar, pause / QUIT / CONT, saved games and high scores, the SETTINGS and ROM screens, input wiring and the frame loop. `src/main.ts` starts it.
+- `src/*.ts`: rules and helpers: the bar and Back (`ui.ts`), settings (`settings.ts`), high scores (`highscore.ts`, `score.ts`), haptics (`haptics.ts`) and input (`input.ts`), plus the audio driver (`stream-audio.ts`, `wsg-worklet.ts`). `test/` covers `ui.ts`, `settings.ts`, `highscore.ts`, `haptics.ts`, the gamepad part of `input.ts` and the audio driver.
+- `android/`: the WebView shell (`MainActivity.java`).
 
 ## License
 

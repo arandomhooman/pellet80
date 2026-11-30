@@ -1,6 +1,7 @@
 // Pure, DOM-free real-time Namco WSG synthesizer + band-limited polyphase sinc resampler + register-frame queue.
-// Runs inside the AudioWorklet (src/wsg-worklet.ts) on the dedicated real-time audio thread (tested in test/audio-worklet.ts).
-// Contains no copyrighted waveform ROM data: call setWaves(waves) with the 8x32 4-bit waveforms from PROM 82s126.1m.
+// Runs inside the AudioWorklet (src/wsg-worklet.ts) on the dedicated real-time audio thread; test/audio-worklet.ts
+// checks it. Holds no waveform data of its own: call setWaves(waves) with the 8x32 4-bit waveforms from PROM
+// 82s126.1m.
 
 export const WSG_RATE = 96000;
 export const SAMPLES_PER_FRAME = 1584;   // 96000 / 60.60606 Hz (exact)

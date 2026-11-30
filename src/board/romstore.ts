@@ -1,20 +1,39 @@
 // Persistent IndexedDB store for user-imported MAME ROM chips (BYO-ROM mode).
-// Stores the matched raw chips (~43 KB total for both Pac-Man and Ms. Pac-Man) permanently on device.
-import { ALL_GAMES, CHIP_SPECS, EXCLUSIVE_CHIPS, GAME_CHIPS, isGameReady, type ChipId, type ChipPool, type GameKind } from './romset.ts';
+// Stores the matched raw chips (about 67 KB for all three games) permanently on device.
+import {
+  ALL_GAMES, CHIP_SPECS, EXCLUSIVE_CHIPS, GAME_CHIPS, isGameReady,
+  type ChipId, type ChipPool, type GameKind,
+} from './romset.ts';
 import { crc32 } from './zip.ts';
 
 const DB_NAME = 'pellet80-roms';
 const STORE = 'chips';
 
+/** How long opening the store may take. A storage layer that never answers fails the operation instead of leaving
+ *  it (and, at launch, the game picker) waiting forever; nothing has been read or written at that point. */
+const OPEN_TIMEOUT_MS = 10_000;
+
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, 1);
+    let gaveUp = false;
+    const timer = setTimeout(() => {
+      gaveUp = true;
+      reject(new Error('Storage not responding'));
+    }, OPEN_TIMEOUT_MS);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error('IndexedDB unavailable'));
+    req.onsuccess = () => {
+      clearTimeout(timer);
+      if (gaveUp) req.result.close();   // too late: the caller has moved on
+      else resolve(req.result);
+    };
+    req.onerror = () => {
+      clearTimeout(timer);
+      reject(req.error ?? new Error('IndexedDB unavailable'));
+    };
   });
 }
 

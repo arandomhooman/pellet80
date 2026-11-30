@@ -1,5 +1,4 @@
-// z80.mjs: a complete Zilog Z80 interpreter for the emulated arcade board (src/mspac/board.ts). Keeps
-// afterLdair in state()/load(), so a snapshot taken right after LD A,I / LD A,R restores the P/V quirk exactly.
+// z80.mjs: a complete Zilog Z80 interpreter for the emulated arcade board (src/board/board.ts).
 // Plain JavaScript (ES module), no dependencies, no DOM.
 //
 // What it implements
@@ -26,16 +25,17 @@
 //   cpu.run(tEnd)        step while cpu.t < tEnd (returns at an instruction boundary with t >= tEnd)
 //   cpu.runUntil(tEnd, pcSet)  like run but also stops when PC is in pcSet (a Set) at a boundary
 //   cpu.irq(level)       drive the (level-triggered) INT line
-//   cpu.state() / cpu.load(obj)  all registers; plus property getters/setters (cpu.pc, cpu.t, cpu.r, ...)
-//   cpu.undoc            counts of undocumented/undefined opcode executions by kind (harness checks them)
+//   cpu.state() / cpu.load(obj)  all registers and the pending-quirk flags (afterEi, afterLdair), so a snapshot
+//                        taken at any instruction boundary resumes exactly; plus property getters/setters
+//                        (cpu.pc, cpu.t, cpu.r, ...)
+//   cpu.undoc            counts of undocumented/undefined opcode executions by kind
 //
 // Design: one closure holds every register as a local variable (fast in V8); exec() is a 256-way switch, the
 // prefixed pages are separate switch functions. Flags come from precomputed 256-entry tables (SZ, SZP, inc/dec).
 
 export const CF = 0x01, NF = 0x02, PF = 0x04, XF = 0x08, HF = 0x10, YF = 0x20, ZF = 0x40, SF = 0x80;
 
-// ---- T-state tables (MAME mame0240 src/devices/cpu/z80/z80.cpp; typed here, checked mechanically by
-// proto-a/check_cycles.mjs against the MAME source text)
+// ---- T-state tables (MAME mame0240 src/devices/cpu/z80/z80.cpp)
 const OPT = Uint8Array.from([
   4,10, 7, 6, 4, 4, 7, 4, 4,11, 7, 6, 4, 4, 7, 4,
   8,10, 7, 6, 4, 4, 7, 4,12,11, 7, 6, 4, 4, 7, 4,
@@ -71,7 +71,9 @@ for (let o = 0x40; o < 0x80; o++) {
   EDT[o] = [12, 12, 15, 20, 8, 14, 8, 9][lo];
 }
 EDT[0x67] = 18; EDT[0x6f] = 18; EDT[0x77] = 8; EDT[0x7f] = 8;
-for (const o of [0xa0, 0xa1, 0xa2, 0xa3, 0xa8, 0xa9, 0xaa, 0xab, 0xb0, 0xb1, 0xb2, 0xb3, 0xb8, 0xb9, 0xba, 0xbb]) EDT[o] = 16;
+for (const o of [0xa0, 0xa1, 0xa2, 0xa3, 0xa8, 0xa9, 0xaa, 0xab, 0xb0, 0xb1, 0xb2, 0xb3, 0xb8, 0xb9, 0xba, 0xbb]) {
+  EDT[o] = 16;
+}
 export const TABLES = { OPT, CBT, EDT, XYT, XYCBT };
 
 export function createZ80(bus, opts = {}) {
@@ -83,7 +85,8 @@ export function createZ80(bus, opts = {}) {
   const strict = !!opts.strict;                           // throw on undefined opcodes
 
   // ---- flag tables
-  const SZ = new Uint8Array(256), SZP = new Uint8Array(256), SZHVinc = new Uint8Array(256), SZHVdec = new Uint8Array(256);
+  const SZ = new Uint8Array(256), SZP = new Uint8Array(256),
+    SZHVinc = new Uint8Array(256), SZHVdec = new Uint8Array(256);
   const SZBIT = new Uint8Array(256);
   for (let i = 0; i < 256; i++) {
     let p = 0; for (let k = 0; k < 8; k++) p ^= (i >> k) & 1;
@@ -102,7 +105,10 @@ export function createZ80(bus, opts = {}) {
   let t = 0;                                              // T-states since power-on (exact integer up to 2^53)
   let ic = 0;                                             // instructions executed (statistics only)
   const undoc = Object.create(null);
-  const note = (k) => { undoc[k] = (undoc[k] || 0) + 1; if (strict) throw new Error('undocumented ' + k + ' at pc ' + hex4(pc)); };
+  const note = (k) => {
+    undoc[k] = (undoc[k] || 0) + 1;
+    if (strict) throw new Error('undocumented ' + k + ' at pc ' + hex4(pc));
+  };
 
   // ---- bus helpers
   const m1 = () => { r++; const v = fetch(pc); pc = (pc + 1) & 0xffff; return v; };
@@ -127,14 +133,16 @@ export function createZ80(bus, opts = {}) {
   }
   function cp8(v) {                                       // like SUB, but X/Y come from the operand
     const res = a - v;
-    f = (SZ[res & 0xff] & ~YX) | (v & YX) | NF | ((res >> 8) & CF) | ((a ^ v ^ res) & HF) | ((((a ^ v) & (a ^ res)) & 0x80) >> 5);
+    f = (SZ[res & 0xff] & ~YX) | (v & YX) | NF | ((res >> 8) & CF) | ((a ^ v ^ res) & HF) |
+      ((((a ^ v) & (a ^ res)) & 0x80) >> 5);
   }
   const and8 = (v) => { a &= v; f = SZP[a] | HF; };
   const xor8 = (v) => { a = (a ^ v) & 0xff; f = SZP[a]; };
   const or8 = (v) => { a = (a | v) & 0xff; f = SZP[a]; };
   function alu(k, v) {
     switch (k) {
-      case 0: add8(v, 0); break; case 1: add8(v, f & CF); break; case 2: sub8(v, 0); break; case 3: sub8(v, f & CF); break;
+      case 0: add8(v, 0); break; case 1: add8(v, f & CF); break;
+      case 2: sub8(v, 0); break; case 3: sub8(v, f & CF); break;
       case 4: and8(v); break; case 5: xor8(v); break; case 6: or8(v); break; default: cp8(v);
     }
   }
@@ -185,7 +193,10 @@ export function createZ80(bus, opts = {}) {
 
   // register access by 3-bit index (6 = (HL) handled by callers)
   function getr(k) {
-    switch (k) { case 0: return b; case 1: return c; case 2: return d; case 3: return e; case 4: return h; case 5: return l; case 7: return a; }
+    switch (k) {
+      case 0: return b; case 1: return c; case 2: return d; case 3: return e;
+      case 4: return h; case 5: return l; case 7: return a;
+    }
     return rd((h << 8) | l);
   }
   function setr(k, v) {
@@ -285,22 +296,34 @@ export function createZ80(bus, opts = {}) {
       case 0x78: a = b; break; case 0x79: a = c; break; case 0x7a: a = d; break; case 0x7b: a = e; break;
       case 0x7c: a = h; break; case 0x7d: a = l; break; case 0x7e: a = rd((h << 8) | l); break; case 0x7f: break;
       // ALU A,r
-      case 0x80: add8(b, 0); break; case 0x81: add8(c, 0); break; case 0x82: add8(d, 0); break; case 0x83: add8(e, 0); break;
-      case 0x84: add8(h, 0); break; case 0x85: add8(l, 0); break; case 0x86: add8(rd((h << 8) | l), 0); break; case 0x87: add8(a, 0); break;
-      case 0x88: add8(b, f & CF); break; case 0x89: add8(c, f & CF); break; case 0x8a: add8(d, f & CF); break; case 0x8b: add8(e, f & CF); break;
-      case 0x8c: add8(h, f & CF); break; case 0x8d: add8(l, f & CF); break; case 0x8e: add8(rd((h << 8) | l), f & CF); break; case 0x8f: add8(a, f & CF); break;
-      case 0x90: sub8(b, 0); break; case 0x91: sub8(c, 0); break; case 0x92: sub8(d, 0); break; case 0x93: sub8(e, 0); break;
-      case 0x94: sub8(h, 0); break; case 0x95: sub8(l, 0); break; case 0x96: sub8(rd((h << 8) | l), 0); break; case 0x97: sub8(a, 0); break;
-      case 0x98: sub8(b, f & CF); break; case 0x99: sub8(c, f & CF); break; case 0x9a: sub8(d, f & CF); break; case 0x9b: sub8(e, f & CF); break;
-      case 0x9c: sub8(h, f & CF); break; case 0x9d: sub8(l, f & CF); break; case 0x9e: sub8(rd((h << 8) | l), f & CF); break; case 0x9f: sub8(a, f & CF); break;
+      case 0x80: add8(b, 0); break; case 0x81: add8(c, 0); break;
+      case 0x82: add8(d, 0); break; case 0x83: add8(e, 0); break;
+      case 0x84: add8(h, 0); break; case 0x85: add8(l, 0); break;
+      case 0x86: add8(rd((h << 8) | l), 0); break; case 0x87: add8(a, 0); break;
+      case 0x88: add8(b, f & CF); break; case 0x89: add8(c, f & CF); break;
+      case 0x8a: add8(d, f & CF); break; case 0x8b: add8(e, f & CF); break;
+      case 0x8c: add8(h, f & CF); break; case 0x8d: add8(l, f & CF); break;
+      case 0x8e: add8(rd((h << 8) | l), f & CF); break; case 0x8f: add8(a, f & CF); break;
+      case 0x90: sub8(b, 0); break; case 0x91: sub8(c, 0); break;
+      case 0x92: sub8(d, 0); break; case 0x93: sub8(e, 0); break;
+      case 0x94: sub8(h, 0); break; case 0x95: sub8(l, 0); break;
+      case 0x96: sub8(rd((h << 8) | l), 0); break; case 0x97: sub8(a, 0); break;
+      case 0x98: sub8(b, f & CF); break; case 0x99: sub8(c, f & CF); break;
+      case 0x9a: sub8(d, f & CF); break; case 0x9b: sub8(e, f & CF); break;
+      case 0x9c: sub8(h, f & CF); break; case 0x9d: sub8(l, f & CF); break;
+      case 0x9e: sub8(rd((h << 8) | l), f & CF); break; case 0x9f: sub8(a, f & CF); break;
       case 0xa0: and8(b); break; case 0xa1: and8(c); break; case 0xa2: and8(d); break; case 0xa3: and8(e); break;
-      case 0xa4: and8(h); break; case 0xa5: and8(l); break; case 0xa6: and8(rd((h << 8) | l)); break; case 0xa7: and8(a); break;
+      case 0xa4: and8(h); break; case 0xa5: and8(l); break;
+      case 0xa6: and8(rd((h << 8) | l)); break; case 0xa7: and8(a); break;
       case 0xa8: xor8(b); break; case 0xa9: xor8(c); break; case 0xaa: xor8(d); break; case 0xab: xor8(e); break;
-      case 0xac: xor8(h); break; case 0xad: xor8(l); break; case 0xae: xor8(rd((h << 8) | l)); break; case 0xaf: xor8(a); break;
+      case 0xac: xor8(h); break; case 0xad: xor8(l); break;
+      case 0xae: xor8(rd((h << 8) | l)); break; case 0xaf: xor8(a); break;
       case 0xb0: or8(b); break; case 0xb1: or8(c); break; case 0xb2: or8(d); break; case 0xb3: or8(e); break;
-      case 0xb4: or8(h); break; case 0xb5: or8(l); break; case 0xb6: or8(rd((h << 8) | l)); break; case 0xb7: or8(a); break;
+      case 0xb4: or8(h); break; case 0xb5: or8(l); break;
+      case 0xb6: or8(rd((h << 8) | l)); break; case 0xb7: or8(a); break;
       case 0xb8: cp8(b); break; case 0xb9: cp8(c); break; case 0xba: cp8(d); break; case 0xbb: cp8(e); break;
-      case 0xbc: cp8(h); break; case 0xbd: cp8(l); break; case 0xbe: cp8(rd((h << 8) | l)); break; case 0xbf: cp8(a); break;
+      case 0xbc: cp8(h); break; case 0xbd: cp8(l); break;
+      case 0xbe: cp8(rd((h << 8) | l)); break; case 0xbf: cp8(a); break;
       // returns, jumps, calls, stack
       case 0xc0: if (!(f & ZF)) { pc = pop(); wz = pc; t += 6; } break;
       case 0xc1: c = rd(sp); b = rd((sp + 1) & 0xffff); sp = (sp + 2) & 0xffff; break;
@@ -338,7 +361,10 @@ export function createZ80(bus, opts = {}) {
       case 0xe0: if (!(f & PF)) { pc = pop(); wz = pc; t += 6; } break;
       case 0xe1: l = rd(sp); h = rd((sp + 1) & 0xffff); sp = (sp + 2) & 0xffff; break;
       case 0xe2: ad = imm16(); wz = ad; if (!(f & PF)) pc = ad; break;
-      case 0xe3: v = rd(sp); w = rd((sp + 1) & 0xffff); wr(sp, l); wr((sp + 1) & 0xffff, h); l = v; h = w; wz = (h << 8) | l; break;
+      case 0xe3:
+        v = rd(sp); w = rd((sp + 1) & 0xffff); wr(sp, l); wr((sp + 1) & 0xffff, h);
+        l = v; h = w; wz = (h << 8) | l;
+        break;
       case 0xe4: ad = imm16(); wz = ad; if (!(f & PF)) { push(pc); pc = ad; t += 7; } break;
       case 0xe5: push((h << 8) | l); break;
       case 0xe6: and8(imm()); break;
@@ -592,24 +618,29 @@ export function createZ80(bus, opts = {}) {
     get irqLine() { return irqLine; },
     undoc,
     state() {
-      return { a, f, b, c, d, e, h, l, a_, f_, b_, c_, d_, e_, h_, l_, ix, iy, sp, pc, wz, i, r, r7, iff1, iff2, im, halted,
-        afterEi, afterLdair, irqLine, t };
+      return {
+        a, f, b, c, d, e, h, l, a_, f_, b_, c_, d_, e_, h_, l_, ix, iy, sp, pc, wz, i, r, r7,
+        iff1, iff2, im, halted, afterEi, afterLdair, irqLine, t,
+      };
     },
     load(s) {
-      ({ a, f, b, c, d, e, h, l, a_, f_, b_, c_, d_, e_, h_, l_, ix, iy, sp, pc, wz, i, r, r7, iff1, iff2, im, halted,
-        afterEi, irqLine, t } = s);
-      afterLdair = !!s.afterLdair;   // absent in snapshots saved before it was kept
+      ({
+        a, f, b, c, d, e, h, l, a_, f_, b_, c_, d_, e_, h_, l_, ix, iy, sp, pc, wz, i, r, r7,
+        iff1, iff2, im, halted, afterEi, irqLine, t,
+      } = s);
+      afterLdair = !!s.afterLdair;   // absent from older saved games, which load as false
     },
     get R() { return (r & 0x7f) | r7; },
   };
-  // simple property accessors for harness use (not on the hot path)
+  // plain property accessors for the board and for debugging (not on the hot path)
   const props = {
     a: [() => a, (x) => { a = x; }], f: [() => f, (x) => { f = x; }], b: [() => b, (x) => { b = x; }],
     c: [() => c, (x) => { c = x; }], d: [() => d, (x) => { d = x; }], e: [() => e, (x) => { e = x; }],
     h: [() => h, (x) => { h = x; }], l: [() => l, (x) => { l = x; }], sp: [() => sp, (x) => { sp = x; }],
     pc: [() => pc, (x) => { pc = x; }], ix: [() => ix, (x) => { ix = x; }], iy: [() => iy, (x) => { iy = x; }],
-    i: [() => i, (x) => { i = x; }], r: [() => r, (x) => { r = x; }], t: [() => t, (x) => { t = x; }], ic: [() => ic, (x) => { ic = x; }],
-    iff1: [() => iff1, (x) => { iff1 = x; }], iff2: [() => iff2, (x) => { iff2 = x; }], im: [() => im, (x) => { im = x; }],
+    i: [() => i, (x) => { i = x; }], r: [() => r, (x) => { r = x; }], t: [() => t, (x) => { t = x; }],
+    ic: [() => ic, (x) => { ic = x; }], iff1: [() => iff1, (x) => { iff1 = x; }],
+    iff2: [() => iff2, (x) => { iff2 = x; }], im: [() => im, (x) => { im = x; }],
     halted: [() => halted, (x) => { halted = x; }], afterEi: [() => afterEi, (x) => { afterEi = x; }],
   };
   for (const [k, [g, s]] of Object.entries(props)) Object.defineProperty(cpu, k, { get: g, set: s, enumerable: true });

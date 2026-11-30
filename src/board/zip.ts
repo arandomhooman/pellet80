@@ -1,5 +1,6 @@
-// Minimal zero-dependency ZIP reader for MAME ROM archives (STORED method 0 + DEFLATE method 8 via DecompressionStream).
-// Parses the Central Directory from the End-of-Central-Directory record so data-descriptor entries (bit 3) work cleanly.
+// Minimal zero-dependency ZIP reader for MAME ROM archives (STORED method 0 + DEFLATE method 8 via
+// DecompressionStream). Parses the Central Directory from the End-of-Central-Directory record, so entries with a data
+// descriptor (flag bit 3) work.
 
 export interface ZipEntry {
   name: string;
@@ -71,12 +72,15 @@ async function inflateRaw(compressed: Uint8Array, maxBytes: number): Promise<Uin
   }
   const out = new Uint8Array(total);
   let off = 0;
-  for (const ch of chunks) { out.set(ch, off); off += ch.byteLength; }
+  for (const ch of chunks) {
+    out.set(ch, off);
+    off += ch.byteLength;
+  }
   return out;
 }
 
-/** Extract file entries from a ZIP buffer, skipping bad/encrypted entries individually so one bad file never breaks a set.
- *  When `allowedSizes` is supplied, only entries whose uncompressed size is in the set are decompressed. */
+/** Extract file entries from a ZIP buffer, skipping bad/encrypted entries individually so one bad file never breaks a
+ *  set. When `allowedSizes` is supplied, only entries whose uncompressed size is in the set are decompressed. */
 export async function unzipDetailed(
   buf: ArrayBuffer | Uint8Array,
   allowedSizes?: ReadonlySet<number>,

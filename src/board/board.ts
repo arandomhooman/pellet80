@@ -2,28 +2,25 @@
 //
 // Memory map (MAME pacman_map / mspacman_map):
 //   0x0000-0x3FFF ROM (0x8000-0xBFFF: mirror on Pac-Man, aux ROM on Ms. Pac-Man); writes ignored.
-//   0x4000-0x43FF video RAM, 0x4400-0x47FF colour RAM, 0x4800-0x4BFF reads 0xBF, 0x4C00-0x4FEF RAM, 0x4FF0-0x4FFF sprite
-//   RAM; the whole 0x4000-0x5FFF block mirrors with mask 0xA000.
+//   0x4000-0x43FF video RAM, 0x4400-0x47FF colour RAM, 0x4800-0x4BFF reads 0xBF, 0x4C00-0x4FEF RAM,
+//   0x4FF0-0x4FFF sprite RAM; the whole 0x4000-0x5FFF block mirrors with mask 0xA000.
 //   reads: 0x5000 IN0, 0x5040 IN1, 0x5080 DSW1, 0x50C0 DSW2 (0). writes: 0x5000-0x5007 latch bit D0 (0 IRQ enable,
 //   1 sound enable, 3 flip, 4/5 lamps, 6 coin lockout, 7 coin counter); 0x5040-0x505F WSG; 0x5060-0x506F sprite X/Y;
 //   0x50C0 watchdog. OUT (0),a latches the IM2 vector byte.
-// Timing: 3.072 MHz, 192 T per line, 264 lines (50,688 T per frame, 60.606 Hz); VBLANK IRQ at line 224, held until latch
-// 0 is written 0. The watchdog (MAME set_vblank_count 16) resets the CPU after 16 VBLANKs without a 0x50C0 write.
+// Timing: 3.072 MHz, 192 T per line, 264 lines (50,688 T per frame, 60.606 Hz); VBLANK IRQ at line 224, held until
+// latch 0 is written 0. The watchdog (MAME set_vblank_count 16) resets the CPU after 16 VBLANKs without a 0x50C0
+// write.
 // Ms. Pac-Man: any access to 0x3FF8-0x3FFF selects the Ms. view, any access to the seven clear traps selects plain
 // Pac-Man; it starts set. The IM2 vector word is read through this map.
 import { createZ80, type Z80, type Z80State } from '../z80/z80.mjs';
-import { crc32 } from './zip.ts';
 import { applySpeedupPatch, type GameKind, type RomViews } from './romset.ts';
 
-export { crc32 };
-
-export const LINE_T = 192, FRAME_T = 192 * 264, VBL_T = 224 * 192;
-export const IDLE_PC = 0x238d;   // main-loop idle poll (ld hl,(#4c82); ld a,(hl); and a; jp m,#238d): 37 T, R+4 a pass
+export const LINE_T = 192, FRAME_T = 264 * LINE_T, VBL_T = 224 * LINE_T;
+/** The main loop's idle poll (ld hl,(#4c82); ld a,(hl); and a; jp m,#238d): 37 T and R + 4 a pass. */
+export const IDLE_PC = 0x238d;
 const TRAPS_CLEAR = [0x0038, 0x03b0, 0x1600, 0x2120, 0x3ff0, 0x8000, 0x97f0];
 const TRAPS_SET = [0x3ff8];
 export const WATCHDOG_FRAMES = 16;
-
-export type Kind = GameKind;
 
 // ---- snapshot helpers
 function unb64(s: string): Uint8Array {
@@ -42,23 +39,43 @@ const isIntIn = (v: unknown, lo: number, hi: number): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
 const isNonNegSafe = (v: unknown): v is number =>
   typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
-const REGS8 = ['a', 'f', 'b', 'c', 'd', 'e', 'h', 'l', 'a_', 'f_', 'b_', 'c_', 'd_', 'e_', 'h_', 'l_', 'i', 'r7'] as const;
+const REGS8 = [
+  'a', 'f', 'b', 'c', 'd', 'e', 'h', 'l', 'a_', 'f_', 'b_', 'c_', 'd_', 'e_', 'h_', 'l_', 'i', 'r7',
+] as const;
 const REGS16 = ['ix', 'iy', 'sp', 'pc', 'wz'] as const;
 const BOOLS = ['iff1', 'iff2', 'halted', 'afterEi', 'irqLine'] as const;
-/** A snapshot's RAM: base64 (current) or a plain array (saves written before 2026-11-27); null when damaged. */
+/** A snapshot's RAM: base64, or the plain array of 4096 bytes that older saves hold; null when damaged. */
 function ramOf(x: unknown): Uint8Array | null {
-  if (typeof x === 'string') { try { const b = unb64(x); return b.length === 0x1000 ? b : null; } catch { return null; } }
+  if (typeof x === 'string') {
+    try {
+      const b = unb64(x);
+      return b.length === 0x1000 ? b : null;
+    } catch {
+      return null;
+    }
+  }
   return isBytes(x, 0x1000) ? Uint8Array.from(x) : null;
 }
 
 export interface BoardSnapshot {
-  /** ram: 0x4000-0x4FFF as base64 (older saves: a plain array of 4096 bytes, still accepted). */
-  kind: Kind; cpu: Z80State; ram: string | number[]; latch: number[]; sound: number[]; spriteXY: number[];
-  irqEnable: number; vector: number; msLatch: number; nextVbl: number; vbls: number; wdFrames: number; resets: number;
+  kind: GameKind;
+  cpu: Z80State;
+  /** 0x4000-0x4FFF as base64. Older saves hold a plain array of 4096 bytes, which restore() still accepts. */
+  ram: string | number[];
+  latch: number[];
+  sound: number[];
+  spriteXY: number[];
+  irqEnable: number;
+  vector: number;
+  msLatch: number;
+  nextVbl: number;
+  vbls: number;
+  wdFrames: number;
+  resets: number;
 }
 
 export interface Board {
-  readonly kind: Kind;
+  readonly kind: GameKind;
   readonly cpu: Z80;
   /** RAM at its canonical addresses 0x4000-0x4FFF (index = address). */
   readonly mem: Uint8Array;
@@ -81,11 +98,12 @@ export interface Board {
   /** Power-on: RAM cleared, CPU and latches reset. */
   powerOn(): void;
   snapshot(): BoardSnapshot;
-  /** Put a snapshot back. Everything is checked first: a damaged or foreign one throws and leaves the board as it was. */
+  /** Put a snapshot back. Everything is checked first: a damaged or foreign one throws and leaves the board as it
+   *  was. */
   restore(s: BoardSnapshot): void;
 }
 
-export function createBoard(kind: Kind, views: RomViews): Board {
+export function createBoard(kind: GameKind, views: RomViews): Board {
   const mem = new Uint8Array(0x5000);                 // index = address; only 0x4000-0x4FFF is used
   const latch = new Uint8Array(8), sound = new Uint8Array(32), spriteXY = new Uint8Array(16);
   const io = { in0: 0xff, in1: 0xff, dsw1: 0xc9, dsw2: 0x00 };
@@ -111,14 +129,27 @@ export function createBoard(kind: Kind, views: RomViews): Board {
     for (const t0 of TRAPS_CLEAR) for (let k = 0; k < 8; k++) trap[t0 + k] = 2;
     for (const t0 of TRAPS_SET) for (let k = 0; k < 8; k++) trap[t0 + k] = 1;
   }
-  const trapHit = (k: number) => { if (k === 1) { msLatch = 1; view = msView; } else { msLatch = 0; view = pacRom; } };
+  const trapHit = (k: number) => {
+    if (k === 1) {
+      msLatch = 1;
+      view = msView;
+    } else {
+      msLatch = 0;
+      view = pacRom;
+    }
+  };
 
   function ioRead(a: number): number {
     a &= 0x5fff;
     if (a < 0x4800) return mem[a];
     if (a < 0x4c00) return 0xbf;
     if (a < 0x5000) return mem[a];
-    switch (a & 0xc0) { case 0x00: return io.in0; case 0x40: return io.in1; case 0x80: return io.dsw1; default: return io.dsw2; }
+    switch (a & 0xc0) {
+      case 0x00: return io.in0;
+      case 0x40: return io.in1;
+      case 0x80: return io.dsw1;
+      default: return io.dsw2;
+    }
   }
   function ioWrite(a: number, val: number) {
     a &= 0x5fff;
@@ -127,89 +158,149 @@ export function createBoard(kind: Kind, views: RomViews): Board {
     if (a < 0x5000) { mem[a] = val; return; }
     const lo = a & 0xff;
     if (lo < 0x40) {
-      const k = lo & 7, bit = val & 1; latch[k] = bit;
-      if (k === 0) { irqEnable = bit; if (!bit) cpu.irq(0); }
+      const k = lo & 7, bit = val & 1;
+      latch[k] = bit;
+      if (k === 0) {
+        irqEnable = bit;
+        if (!bit) cpu.irq(0);
+      }
     } else if (lo < 0x60) sound[lo - 0x40] = val & 0x0f;
     else if (lo < 0x70) spriteXY[lo - 0x60] = val;
     else if (lo >= 0xc0) wdFrames = 0;
   }
+  // The Ms. Pac-Man bus checks every ROM access against the latch traps; the plain board skips that.
   const bus = isMs ? {
-    read(a: number) { if (a & 0x4000) return ioRead(a); const k = trap[a]; if (k !== 0) trapHit(k); return view[a]; },
-    write(a: number, val: number) { if (a & 0x4000) { ioWrite(a, val); return; } const k = trap[a]; if (k !== 0) trapHit(k); },
-    input: () => 0, output: (p: number, val: number) => { if ((p & 0xff) === 0) vector = val; }, ack: () => vector,
+    read(a: number) {
+      if (a & 0x4000) return ioRead(a);
+      const k = trap[a];
+      if (k !== 0) trapHit(k);
+      return view[a];
+    },
+    write(a: number, val: number) {
+      if (a & 0x4000) { ioWrite(a, val); return; }
+      const k = trap[a];
+      if (k !== 0) trapHit(k);
+    },
+    input: () => 0,
+    output: (p: number, val: number) => { if ((p & 0xff) === 0) vector = val; },
+    ack: () => vector,
   } : {
     read(a: number) { return (a & 0x4000) ? ioRead(a) : pacRom[a]; },
     write(a: number, val: number) { if (a & 0x4000) ioWrite(a, val); },
-    input: () => 0, output: (p: number, val: number) => { if ((p & 0xff) === 0) vector = val; }, ack: () => vector,
+    input: () => 0,
+    output: (p: number, val: number) => { if ((p & 0xff) === 0) vector = val; },
+    ack: () => vector,
   };
   const cpu = createZ80(bus, {});
   let nextVbl = VBL_T, vbls = 0;
   const fresh = cpu.state();
 
-  /** The Z80 /RESET: registers to their reset values, the latch (74LS259 cleared by reset) and the aux latch set. RAM kept. */
+  /** The Z80 /RESET: registers to their reset values, the latch (74LS259 cleared by reset) and the aux latch set.
+   *  RAM is kept. */
   function resetCpu() {
     cpu.load({ ...fresh, t: cpu.t });
-    latch.fill(0); irqEnable = 0; vector = 0;
-    msLatch = 1; view = isMs ? msView : pacRom;
+    latch.fill(0);
+    irqEnable = 0;
+    vector = 0;
+    msLatch = 1;
+    view = isMs ? msView : pacRom;
   }
   function vblEdge() {
     while (cpu.t >= nextVbl) {
       if (irqEnable) cpu.irq(1);
-      nextVbl += FRAME_T; vbls++;
-      if (++wdFrames >= WATCHDOG_FRAMES) { resets++; wdFrames = 0; resetCpu(); }
+      nextVbl += FRAME_T;
+      vbls++;
+      if (++wdFrames >= WATCHDOG_FRAMES) {
+        resets++;
+        wdFrames = 0;
+        resetCpu();
+      }
     }
   }
   function runFrame() {
     if (!canFastIdle) {
       cpu.run(nextVbl);
-    } else for (;;) {
-      if (!cpu.runBp(nextVbl, IDLE_PC)) break;
-      // Exact idle fast-forward: while the task queue head (RAM via (0x4C82)) has bit 7 set and no interrupt can come
-      // before the edge, every pass of the 37 T loop reads the same RAM and leaves the same registers, so skip them.
-      const hlp = mem[0x4c82] | (mem[0x4c83] << 8);
-      const head = (hlp & 0x4000) ? mem[hlp & 0x5fff] : 0;
-      if ((head & 0x80) && cpu.iff1 && !cpu.irqLine && !cpu.afterEi && !cpu.halted && (hlp & 0xff00) === 0x4c00) {
-        if (nextVbl - cpu.t > 74) {
-          for (let k = 0; k < 4; k++) cpu.step();
-          const n = Math.floor((nextVbl - cpu.t) / 37) - 1;
-          if (n > 0) { cpu.t += 37 * n; cpu.r += 4 * n; }
+    } else {
+      for (;;) {
+        if (!cpu.runBp(nextVbl, IDLE_PC)) break;
+        // Exact idle fast-forward: while the task queue head (RAM via (0x4C82)) has bit 7 set and no interrupt can
+        // come before the edge, every pass of the 37 T loop reads the same RAM and leaves the same registers, so
+        // skip them.
+        const hlp = mem[0x4c82] | (mem[0x4c83] << 8);
+        const head = (hlp & 0x4000) ? mem[hlp & 0x5fff] : 0;
+        if ((head & 0x80) && cpu.iff1 && !cpu.irqLine && !cpu.afterEi && !cpu.halted &&
+            (hlp & 0xff00) === 0x4c00) {
+          if (nextVbl - cpu.t > 74) {
+            for (let k = 0; k < 4; k++) cpu.step();
+            const n = Math.floor((nextVbl - cpu.t) / 37) - 1;
+            if (n > 0) {
+              cpu.t += 37 * n;
+              cpu.r += 4 * n;
+            }
+          }
+          cpu.run(nextVbl);
+          break;
         }
-        cpu.run(nextVbl);
-        break;
+        cpu.step();                                      // a task is queued: leave the idle loop
       }
-      cpu.step();                                      // a task is queued: leave the idle loop
     }
     vblEdge();
-    // Keep the counters small integers: past 2^30 (V8 Smi limit in 32-bit WebViews) V8 boxes them and frames slow down.
-    // Only differences of t matter (every deadline is nextVbl), and only R's low 7 bits are ever read ((r & 0x7f) | r7).
+    // Keep the counters small integers: past 2^30 (V8 Smi limit in 32-bit WebViews) V8 boxes them and frames slow
+    // down. Only differences of t matter (every deadline is nextVbl), and only R's low 7 bits are ever read
+    // ((r & 0x7f) | r7).
     const shift = nextVbl - FRAME_T;
-    if (shift > 0) { cpu.t -= shift; nextVbl -= shift; }
+    if (shift > 0) {
+      cpu.t -= shift;
+      nextVbl -= shift;
+    }
     cpu.r &= 0x7f;
     cpu.ic = 0;
   }
   function powerOn() {
-    mem.fill(0); sound.fill(0); spriteXY.fill(0);
+    mem.fill(0);
+    sound.fill(0);
+    spriteXY.fill(0);
     cpu.load({ ...fresh, t: 0 });
     cpu.ic = 0;
-    latch.fill(0); irqEnable = 0; vector = 0; msLatch = 1; view = isMs ? msView : pacRom;
-    nextVbl = VBL_T; vbls = 0; wdFrames = 0; resets = 0;
+    latch.fill(0);
+    irqEnable = 0;
+    vector = 0;
+    msLatch = 1;
+    view = isMs ? msView : pacRom;
+    nextVbl = VBL_T;
+    vbls = 0;
+    wdFrames = 0;
+    resets = 0;
   }
   return {
     kind, cpu, mem, io, latch, sound, spriteXY,
-    get irqEnable() { return irqEnable; }, get vector() { return vector; }, get vbls() { return vbls; }, get resets() { return resets; },
+    get irqEnable() { return irqEnable; },
+    get vector() { return vector; },
+    get vbls() { return vbls; },
+    get resets() { return resets; },
     get wdFrames() { return wdFrames; },
     runFrame, setSpeedup, powerOn,
     snapshot(): BoardSnapshot {
-      return { kind, cpu: cpu.state(), ram: b64(mem.subarray(0x4000, 0x5000)), latch: Array.from(latch),
-        sound: Array.from(sound), spriteXY: Array.from(spriteXY), irqEnable, vector, msLatch, nextVbl, vbls, wdFrames, resets };
+      return {
+        kind,
+        cpu: cpu.state(),
+        ram: b64(mem.subarray(0x4000, 0x5000)),
+        latch: Array.from(latch),
+        sound: Array.from(sound),
+        spriteXY: Array.from(spriteXY),
+        irqEnable, vector, msLatch, nextVbl, vbls, wdFrames, resets,
+      };
     },
     restore(s: BoardSnapshot) {
       if (!s || typeof s !== 'object') throw new Error('no snapshot');
       if (s.kind !== kind) throw new Error('snapshot is for ' + s.kind);
       const ram = ramOf(s.ram);
-      if (!ram || !isBytes(s.latch, 8, 1) || !isBytes(s.sound, 32, 15) || !isBytes(s.spriteXY, 16)) throw new Error('damaged snapshot');
+      if (!ram || !isBytes(s.latch, 8, 1) || !isBytes(s.sound, 32, 15) || !isBytes(s.spriteXY, 16)) {
+        throw new Error('damaged snapshot');
+      }
       if (!isIntIn(s.irqEnable, 0, 1) || !isIntIn(s.vector, 0, 255) || !isIntIn(s.msLatch, 0, 1) ||
-          !isNonNegSafe(s.nextVbl) || !isNonNegSafe(s.vbls) || !isIntIn(s.wdFrames, 0, WATCHDOG_FRAMES) || !isNonNegSafe(s.resets)) {
+          !isNonNegSafe(s.nextVbl) || !isNonNegSafe(s.vbls) || !isIntIn(s.wdFrames, 0, WATCHDOG_FRAMES) ||
+          !isNonNegSafe(s.resets)) {
         throw new Error('damaged snapshot');
       }
       const c = s.cpu as unknown as Record<string, unknown> | null;
@@ -223,9 +314,20 @@ export function createBoard(kind: Kind, views: RomViews): Board {
       }
       const rem = s.nextVbl - (c.t as number);
       if (rem <= 0 || rem > FRAME_T + 64) throw new Error('damaged snapshot');
-      cpu.load(s.cpu); cpu.ic = 0; mem.set(ram, 0x4000); latch.set(s.latch); sound.set(s.sound); spriteXY.set(s.spriteXY);
-      irqEnable = s.irqEnable; vector = s.vector; msLatch = s.msLatch; view = isMs && msLatch ? msView : pacRom;
-      nextVbl = s.nextVbl; vbls = s.vbls; wdFrames = s.wdFrames; resets = s.resets;
+      cpu.load(s.cpu);
+      cpu.ic = 0;
+      mem.set(ram, 0x4000);
+      latch.set(s.latch);
+      sound.set(s.sound);
+      spriteXY.set(s.spriteXY);
+      irqEnable = s.irqEnable;
+      vector = s.vector;
+      msLatch = s.msLatch;
+      view = isMs && msLatch ? msView : pacRom;
+      nextVbl = s.nextVbl;
+      vbls = s.vbls;
+      wdFrames = s.wdFrames;
+      resets = s.resets;
     },
   };
 }

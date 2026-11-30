@@ -1,12 +1,15 @@
 // Dedicated real-time AudioWorklet processor for Namco WSG synthesis (runs off the main thread).
 // Loaded via `import wsgWorkletUrl from './wsg-worklet.ts?worker&url'` so Vite bundles it into a standalone asset.
-import { WsgSynthCore, type WsgRegTuple } from './mspac/worklet-core.ts';
+import { WsgSynthCore, type WsgRegTuple } from './board/worklet-core.ts';
 
 declare class AudioWorkletProcessor {
   readonly port: MessagePort;
   constructor(options?: AudioWorkletNodeOptions);
 }
-declare function registerProcessor(name: string, processorCtor: new (options?: AudioWorkletNodeOptions) => AudioWorkletProcessor): void;
+declare function registerProcessor(
+  name: string,
+  processorCtor: new (options?: AudioWorkletNodeOptions) => AudioWorkletProcessor,
+): void;
 declare const sampleRate: number;
 
 type Msg = 'flush' | { type: 'waves'; waves: readonly (readonly number[])[] } | WsgRegTuple;
@@ -15,7 +18,11 @@ class WsgSynthProcessor extends AudioWorkletProcessor {
   private readonly core: WsgSynthCore;
   constructor(o?: AudioWorkletNodeOptions) {
     super();
-    const p = (o?.processorOptions ?? {}) as { cushion?: number; max?: number; waves?: readonly (readonly number[])[] | null };
+    const p = (o?.processorOptions ?? {}) as {
+      cushion?: number;
+      max?: number;
+      waves?: readonly (readonly number[])[] | null;
+    };
     this.core = new WsgSynthCore(sampleRate, p.cushion ?? 4, p.max ?? 9, p.waves);
     this.port.onmessage = (e: MessageEvent<Msg>) => {
       const d = e.data;

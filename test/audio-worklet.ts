@@ -1,6 +1,6 @@
-// Pure ROM-free unit tests for WsgSynthCore (src/mspac/worklet-core.ts).
+// Pure ROM-free unit tests for WsgSynthCore (src/board/worklet-core.ts).
 // Uses synthetic sine/square waveforms (zero copyrighted sound PROM bytes).
-import { WsgSynthCore } from '../src/mspac/worklet-core.ts';
+import { WsgSynthCore } from '../src/board/worklet-core.ts';
 import { LiveSound } from '../src/stream-audio.ts';
 
 let fails = 0;
@@ -85,10 +85,11 @@ for (const rate of [44100, 48000, 96000]) {
   s.suspend();
   s.resume();        // call #1 (stuck pending)
   s.unlock();        // call #2 (real pointerup/click gesture must force-retry!)
-  check(resumeCalls === 2 && fakeCtx.state === 'running', `unlock() recovers from stuck pending resume (${resumeCalls}, ${fakeCtx.state})`);
+  check(resumeCalls === 2 && fakeCtx.state === 'running',
+    `unlock() recovers from stuck pending resume (${resumeCalls}, ${fakeCtx.state})`);
 }
 
-// 5. Regression: suspend() / setHidden(true) called while ctx.resume() is still in-flight must re-suspend once resume resolves
+// 5. suspend() / setHidden(true) called while ctx.resume() is still in flight must re-suspend once resume resolves
 {
   let resolveResume!: () => void;
   let suspendCalls = 0;
@@ -109,7 +110,8 @@ for (const rate of [44100, 48000, 96000]) {
   s.suspend();       // user pauses before resume() resolves
   resolveResume();   // in-flight resume() completes after suspend()
   await new Promise((r) => setTimeout(r, 0));
-  check(state === 'suspended' && suspendCalls >= 1, `in-flight resume re-suspends when held (${state}, suspendCalls=${suspendCalls})`);
+  check(state === 'suspended' && suspendCalls >= 1,
+    `in-flight resume re-suspends when held (${state}, suspendCalls=${suspendCalls})`);
 
   // Same race for setHidden(true) -> setHidden(false) while still held
   s.resume();

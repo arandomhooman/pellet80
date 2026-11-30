@@ -25,7 +25,8 @@ export interface ChipSpec {
   readonly crc: number;
 }
 
-/** Standard MAME parent-set chip table (pacman.zip, mspacman.zip, pacplus.zip). Matched by size + CRC32 regardless of filename. */
+/** Standard MAME parent-set chip table (pacman.zip, mspacman.zip, pacplus.zip). Matched by size + CRC32 regardless of
+ *  filename. */
 export const CHIP_SPECS: readonly ChipSpec[] = [
   { id: '6e', label: 'pacman.6e', size: 4096, crc: 0xc1e6ab10 },
   { id: '6f', label: 'pacman.6f', size: 4096, crc: 0x1a6fb2d4 },
@@ -119,7 +120,10 @@ function decryptBlock(src: Uint8Array, abits: readonly number[]): Uint8Array {
 /** Build the 64 KB Pac-Man CPU view (latch clear: 16 KB mirrored at 0x8000). */
 export function buildPacView(r6e: Uint8Array, r6f: Uint8Array, r6h: Uint8Array, r6j: Uint8Array): Uint8Array {
   const v = new Uint8Array(0x10000);
-  v.set(r6e, 0x0000); v.set(r6f, 0x1000); v.set(r6h, 0x2000); v.set(r6j, 0x3000);
+  v.set(r6e, 0x0000);
+  v.set(r6f, 0x1000);
+  v.set(r6h, 0x2000);
+  v.set(r6j, 0x3000);
   v.set(v.subarray(0, 0x4000), 0x8000);
   return v;
 }
@@ -174,7 +178,10 @@ export function decryptPacPlus(raw: Uint8Array): Uint8Array {
 /** Build the 64 KB Pac-Man Plus CPU view (16 KB decrypted ROM mirrored at 0x8000). */
 export function buildPacPlusView(p6e: Uint8Array, p6f: Uint8Array, p6h: Uint8Array, p6j: Uint8Array): Uint8Array {
   const enc = new Uint8Array(0x4000);
-  enc.set(p6e, 0x0000); enc.set(p6f, 0x1000); enc.set(p6h, 0x2000); enc.set(p6j, 0x3000);
+  enc.set(p6e, 0x0000);
+  enc.set(p6f, 0x1000);
+  enc.set(p6h, 0x2000);
+  enc.set(p6j, 0x3000);
   const dec = decryptPacPlus(enc);
   const v = new Uint8Array(0x10000);
   v.set(dec, 0x0000);
@@ -217,7 +224,10 @@ export function applySpeedupPatch(view: Uint8Array, fast: boolean, origFfd = 0x0
 
 // ---- Color PROMs (82s123.7f + 82s126.4a) -> #RRGGBB palettes + 32x4 lookup indices
 const hex2 = (n: number) => n.toString(16).toUpperCase().padStart(2, '0');
-export function decodePromPalette(prom7f: Uint8Array, prom4a: Uint8Array): { palette: Record<string, string[]>; lookup: Record<string, number[]> } {
+export function decodePromPalette(
+  prom7f: Uint8Array,
+  prom4a: Uint8Array,
+): { palette: Record<string, string[]>; lookup: Record<string, number[]> } {
   const colors: string[] = [];
   for (let i = 0; i < 32; i++) {
     const b = prom7f[i] ?? 0;
@@ -243,7 +253,14 @@ const SX = [64, 65, 66, 67, 128, 129, 130, 131, 192, 193, 194, 195, 0, 1, 2, 3];
 const SY = [0, 8, 16, 24, 32, 40, 48, 56, 256, 264, 272, 280, 288, 296, 304, 312];
 const bitAt = (data: Uint8Array, n: number) => (data[n >> 3] & (0x80 >> (n & 7))) ? 1 : 0;
 
-function decodeGfxGrid(data: Uint8Array, baseBytes: number, w: number, h: number, xo: readonly number[], yo: readonly number[]): string[] {
+function decodeGfxGrid(
+  data: Uint8Array,
+  baseBytes: number,
+  w: number,
+  h: number,
+  xo: readonly number[],
+  yo: readonly number[],
+): string[] {
   // Decode native layout then apply t_fx (transpose + horizontal flip) to match portrait screen orientation.
   const rows: string[] = [];
   for (let y = 0; y < w; y++) {
@@ -361,7 +378,8 @@ export async function importRomBuffers(
   for (const f of files) {
     const bytes = f.data instanceof Uint8Array ? f.data : new Uint8Array(f.data);
     // Support both .zip archives (PK\x03\x04) and loose ROM files
-    const isZip = bytes.byteLength >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+    const isZip = bytes.byteLength >= 4 &&
+      bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
     if (isZip) {
       try {
         const res = await unzipDetailed(bytes, CHIP_SIZES);

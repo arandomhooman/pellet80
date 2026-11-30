@@ -1,6 +1,8 @@
-// Settings: the arcade's DIP and cabinet switches plus the app's own options, persisted in localStorage. The rows of the
-// SETTINGS screen (labels, sections, help texts) are data here; src/main.ts builds the screen from them. DOM-free apart
-// from loadSettings / saveSettings (test/ui.ts checks the rest).
+// Settings: the arcade's DIP and cabinet switches plus the app's own options, persisted in localStorage. The rows of
+// the SETTINGS screen (labels, sections, help texts) are data here; src/app/settings-screen.ts builds the screen from
+// them. DOM-free apart from loadSettings / saveSettings (test/ui.ts checks the rest).
+import type { GameKind } from './board/romset.ts';
+
 export type Coinage = 'free' | '1c1c' | '1c2c' | '2c1c';
 export type PadMode = 'center' | 'left' | 'right' | 'hidden';
 export interface Settings {
@@ -14,9 +16,9 @@ export interface Settings {
   altNames: boolean;              // DSW1 bit 7 "ghost names": the alternate attract-mode strings
   cocktail: boolean;              // IN1 bit 7 "cabinet" (2P ORIENTATION): cocktail table, the screen flips for player 2
   rackTest: boolean;              // IN0 bit 4 "rack test": the skip-level cheat switch is fitted
-  saveHigh: boolean;              // keep the high score across app starts and resets (not a ROM option: the board's RAM forgets it)
-  resume: boolean;                // RESUME LEVEL: save the game in progress when the app is paused or closed (not a ROM option)
-  showTest: boolean;              // TEST BUTTONS: the bar's TEST (service switch) button on the start screen and when paused
+  saveHigh: boolean;              // SAVE HIGH SCORE: kept across app starts and resets (the board's RAM forgets it)
+  resume: boolean;                // RESUME LEVEL: save the game in progress when the app is paused or closed
+  showTest: boolean;              // TEST BUTTONS: the bar's TEST (service switch) button on start screens and paused
   volume: 25 | 50 | 75 | 100;     // VOLUME, percent of full
   haptics: boolean;               // HAPTICS: short buzzes on ghost eaten, fruit, extra life, and death
   crt: boolean;                   // CRT SCANLINES: subtle horizontal arcade monitor scanlines over the screen
@@ -24,7 +26,7 @@ export interface Settings {
   swipe: 20 | 14 | 10 | 7;        // SWIPE SENSITIVITY: how far (CSS px) a finger moves before it counts as a swipe
 }
 export type SpeedupKey = 'speedupPac' | 'speedupMs' | 'speedupPlus';
-export const speedupKeyOf = (kind: 'pacman' | 'mspac' | 'pacplus'): SpeedupKey =>
+export const speedupKeyOf = (kind: GameKind): SpeedupKey =>
   kind === 'mspac' ? 'speedupMs' : kind === 'pacplus' ? 'speedupPlus' : 'speedupPac';
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -63,22 +65,26 @@ export const LABELS = {
 } as const;
 
 /** Read by the ROM once, in task 0x14 (0x26D0) of the start-up after a reset: DSW1 (coinage, lives, bonus, difficulty,
- *  ghost names) and the cabinet bit IN1 bit 7. A change reaches the game only through a reset (the app's next launch, or
- *  a TEST / QUIT reset); the test screen (0x3174) reads them live. The rack-test switch is read every frame (0x08CD); the
- *  rest are app options. */
-export const LATCHED = ['coinage', 'lives', 'bonus', 'hard', 'altNames', 'cocktail'] as const satisfies readonly (keyof Settings)[];
+ *  ghost names) and the cabinet bit IN1 bit 7. A change reaches the game only through a reset (the app's next launch,
+ *  or a TEST / QUIT reset); the test screen (0x3174) reads them live. The rack-test switch is read every frame
+ *  (0x08CD); the rest are app options. */
+export const LATCHED = [
+  'coinage', 'lives', 'bonus', 'hard', 'altNames', 'cocktail',
+] as const satisfies readonly (keyof Settings)[];
 /** Settings that take effect at once, without a reset. */
-export const LIVE = ['speedupPac', 'speedupMs', 'speedupPlus', 'rackTest', 'saveHigh', 'resume', 'showTest', 'volume', 'haptics', 'crt', 'pad', 'swipe'] as const satisfies readonly (keyof Settings)[];
+export const LIVE = [
+  'speedupPac', 'speedupMs', 'speedupPlus', 'rackTest', 'saveHigh', 'resume', 'showTest', 'volume', 'haptics', 'crt',
+  'pad', 'swipe',
+] as const satisfies readonly (keyof Settings)[];
 export const isLatched = (k: keyof Settings): boolean => (LATCHED as readonly string[]).includes(k);
 /** True when the switches differ from what the running game latched at its last reset. */
-export const needsReset = (latched: Settings, switches: Settings): boolean => LATCHED.some((k) => latched[k] !== switches[k]);
+export const needsReset = (latched: Settings, switches: Settings): boolean =>
+  LATCHED.some((k) => latched[k] !== switches[k]);
 /** The latched switches that differ (changed on the SETTINGS screen, waiting for the next reset). */
-export const pendingKeys = (latched: Settings, switches: Settings): (keyof Settings)[] => LATCHED.filter((k) => latched[k] !== switches[k]);
+export const pendingKeys = (latched: Settings, switches: Settings): (keyof Settings)[] =>
+  LATCHED.filter((k) => latched[k] !== switches[k]);
 /** What task 0x14 latches from the switches; the live settings come along unchanged. */
 export const latch = (switches: Settings): Settings => ({ ...switches });
-
-/** Credits granted/needed: [coins per credit, credits per coin]. */
-export const COINAGE: Record<Coinage, [number, number]> = { free: [0, 0], '1c1c': [1, 1], '1c2c': [1, 2], '2c1c': [2, 1] };
 
 // ---------------------------------------------------------------- the SETTINGS screen
 export type Section = 'main' | 'advanced' | 'app';
@@ -91,45 +97,104 @@ export interface Row {
   label: string;
   section: Section;
   help: string;
-  game?: 'pacman' | 'mspac' | 'pacplus';
-  games?: readonly ('pacman' | 'mspac' | 'pacplus')[];
+  /** Shown only while this game's board is the one picked. */
+  game?: GameKind;
+  /** Shown only while one of these games' boards is the one picked. */
+  games?: readonly GameKind[];
 }
 export const ROWS: readonly Row[] = [
-  { key: 'coinage', label: 'COINAGE', section: 'main',
-    help: 'This is what one coin buys. 2 COINS 1 CREDIT means you tap COIN twice for each game. FREE PLAY needs no coins.' },
-  { key: 'lives', label: 'LIVES', section: 'main', help: 'How many lives you start a game with. Choose 1, 2, 3 or 5.' },
-  { key: 'bonus', label: 'BONUS LIFE', section: 'main',
-    help: 'The score that earns you one extra life. You only get it once per game, and NONE turns it off.' },
-  { key: 'hard', label: 'DIFFICULTY', section: 'main',
-    help: 'HARD makes each level play like a later one. Level 1 uses the speeds and ghost timers of normal level 2, and so on. Fruit and scoring stay the same.' },
-  { key: 'speedupPac', label: 'SPEEDUP (PAC-MAN)', section: 'main', game: 'pacman',
-    help: 'Saved separately for each game. FAST enables the classic 1980s arcade speedup chip (pacfast.6f) so Pac-Man moves about twice as fast while ghosts and music stay normal speed. ORIGINAL keeps stock arcade timing.' },
-  { key: 'speedupMs', label: 'SPEEDUP (MS. PAC-MAN)', section: 'main', game: 'mspac',
-    help: 'Saved separately for each game. FAST enables the classic 1980s arcade speedup chip (pacfast.6f) so Ms. Pac-Man moves about twice as fast while ghosts and music stay normal speed. ORIGINAL keeps stock arcade timing.' },
-  { key: 'speedupPlus', label: 'SPEEDUP (PAC-MAN PLUS)', section: 'main', game: 'pacplus',
-    help: 'Saved separately for each game. FAST enables the classic 1980s arcade speedup patch so Pac-Man moves about twice as fast while ghosts and music stay normal speed. ORIGINAL keeps stock arcade timing.' },
-  { key: 'cocktail', label: '2P ORIENTATION', section: 'main',
-    help: 'NORMAL keeps the screen upright for both players. FLIPPED turns it 180° on player 2\'s turn, for a cocktail table where the players sit on opposite sides.' },
-  { key: 'saveHigh', label: 'SAVE HIGH SCORE', section: 'main',
-    help: 'ON keeps the high score between app launches and resets. OFF clears it each time, as the real machine did when you switched it off.' },
-  { key: 'resume', label: 'RESUME LEVEL', section: 'main',
-    help: 'ON saves your game when you pause or close the app. Tap CONT on the title screen to pick up paused from the exact moment you left.' },
-  { key: 'altNames', label: 'GHOST NAMES', section: 'advanced', games: ['pacman', 'pacplus'],
-    help: 'ALTERNATE swaps the ghost names on the attract screen for placeholder lines the ROM never used, such as -AAAAAAAA- and BBBBBBB. It changes nothing in play.' },
-  { key: 'rackTest', label: 'RACK TEST', section: 'advanced',
-    help: 'FITTED adds a SKIP button that clears the level\'s dots and jumps to the end of the level. It\'s a service cheat from the real board.' },
-  { key: 'showTest', label: 'TEST BUTTONS', section: 'advanced',
-    help: 'ON shows a TEST button on the start screen and when paused. It opens the board\'s service screen with a memory check, a switch readout, and input and sound tests. Press it again to leave.' },
-  { key: 'crt', label: 'CRT SCANLINES', section: 'advanced',
-    help: 'ON overlays subtle horizontal arcade-monitor scanlines and a soft CRT vignette over the screen. OFF shows raw razor-sharp pixels.' },
-  { key: 'volume', label: 'VOLUME', section: 'app',
-    help: 'How loud the game plays. The SOUND button on the bar still mutes it completely.' },
-  { key: 'haptics', label: 'HAPTICS', section: 'app',
-    help: 'ON makes the phone buzz briefly when eating a power pellet, ghost, or fruit, winning an extra life, or getting caught by a ghost. It buzzes even while the sound is muted.' },
-  { key: 'pad', label: 'PAD', section: 'app',
-    help: 'CENTER, LEFT, or RIGHT places four arrow buttons under (or beside) the maze for two-handed or one-handed play. You can always steer by swiping anywhere on the screen, so HIDDEN removes the buttons. Gamepad: D-pad or stick steers, Select/X inserts coin, Start plays/pauses, Y starts 2P, A continues/resumes, B goes back.' },
-  { key: 'swipe', label: 'SWIPE SENSITIVITY', section: 'app',
-    help: 'How far your finger has to slide before a swipe turns Pac-Man. HIGH and VERY HIGH react to shorter swipes, and LOW ignores small slips of the finger.' },
+  {
+    key: 'coinage', label: 'COINAGE', section: 'main',
+    help: 'This is what one coin buys. 2 COINS 1 CREDIT means you tap COIN twice for each game. ' +
+      'FREE PLAY needs no coins.',
+  },
+  {
+    key: 'lives', label: 'LIVES', section: 'main',
+    help: 'How many lives you start a game with. Choose 1, 2, 3 or 5.',
+  },
+  {
+    key: 'bonus', label: 'BONUS LIFE', section: 'main',
+    help: 'The score that earns you one extra life. You only get it once per game, and NONE turns it off.',
+  },
+  {
+    key: 'hard', label: 'DIFFICULTY', section: 'main',
+    help: 'HARD makes each level play like a later one. Level 1 uses the speeds and ghost timers of normal level 2, ' +
+      'and so on. Fruit and scoring stay the same.',
+  },
+  {
+    key: 'speedupPac', label: 'SPEEDUP (PAC-MAN)', section: 'main', game: 'pacman',
+    help: 'Saved separately for each game. FAST enables the classic 1980s arcade speedup chip (pacfast.6f) so ' +
+      'Pac-Man moves about twice as fast while ghosts and music stay normal speed. ' +
+      'ORIGINAL keeps stock arcade timing.',
+  },
+  {
+    key: 'speedupMs', label: 'SPEEDUP (MS. PAC-MAN)', section: 'main', game: 'mspac',
+    help: 'Saved separately for each game. FAST enables the classic 1980s arcade speedup chip (pacfast.6f) so ' +
+      'Ms. Pac-Man moves about twice as fast while ghosts and music stay normal speed. ' +
+      'ORIGINAL keeps stock arcade timing.',
+  },
+  {
+    key: 'speedupPlus', label: 'SPEEDUP (PAC-MAN PLUS)', section: 'main', game: 'pacplus',
+    help: 'Saved separately for each game. FAST enables the classic 1980s arcade speedup patch so ' +
+      'Pac-Man moves about twice as fast while ghosts and music stay normal speed. ' +
+      'ORIGINAL keeps stock arcade timing.',
+  },
+  {
+    key: 'cocktail', label: '2P ORIENTATION', section: 'main',
+    help: 'NORMAL keeps the screen upright for both players. FLIPPED turns it 180° on player 2\'s turn, ' +
+      'for a cocktail table where the players sit on opposite sides.',
+  },
+  {
+    key: 'saveHigh', label: 'SAVE HIGH SCORE', section: 'main',
+    help: 'ON keeps the high score between app launches and resets. ' +
+      'OFF clears it each time, as the real machine did when you switched it off.',
+  },
+  {
+    key: 'resume', label: 'RESUME LEVEL', section: 'main',
+    help: 'ON saves your game when you pause or close the app. ' +
+      'Tap CONT on the title screen to pick up paused from the exact moment you left.',
+  },
+  {
+    key: 'altNames', label: 'GHOST NAMES', section: 'advanced', games: ['pacman', 'pacplus'],
+    help: 'ALTERNATE swaps the ghost names on the attract screen for placeholder lines the ROM never used, ' +
+      'such as -AAAAAAAA- and BBBBBBB. It changes nothing in play.',
+  },
+  {
+    key: 'rackTest', label: 'RACK TEST', section: 'advanced',
+    help: 'FITTED adds a SKIP button that clears the level\'s dots and jumps to the end of the level. ' +
+      'It\'s a service cheat from the real board.',
+  },
+  {
+    key: 'showTest', label: 'TEST BUTTONS', section: 'advanced',
+    help: 'ON shows a TEST button on the start screen and when paused. It opens the board\'s service screen with ' +
+      'a memory check, a switch readout, and input and sound tests. Press it again to leave.',
+  },
+  {
+    key: 'crt', label: 'CRT SCANLINES', section: 'advanced',
+    help: 'ON overlays subtle horizontal arcade-monitor scanlines and a soft CRT vignette over the screen. ' +
+      'OFF shows raw razor-sharp pixels.',
+  },
+  {
+    key: 'volume', label: 'VOLUME', section: 'app',
+    help: 'How loud the game plays. The SOUND button on the bar still mutes it completely.',
+  },
+  {
+    key: 'haptics', label: 'HAPTICS', section: 'app',
+    help: 'ON makes the phone buzz briefly when eating a power pellet, ghost, or fruit, winning an extra life, ' +
+      'or getting caught by a ghost. It buzzes even while the sound is muted.',
+  },
+  {
+    key: 'pad', label: 'PAD', section: 'app',
+    help: 'CENTER, LEFT, or RIGHT places four arrow buttons under (or beside) the maze for two-handed or ' +
+      'one-handed play. You can always steer by swiping anywhere on the screen, so HIDDEN removes the buttons. ' +
+      'Gamepad: D-pad or stick steers, Select/X inserts coin, Start plays/pauses, Y starts 2P, ' +
+      'A continues/resumes, B goes back.',
+  },
+  {
+    key: 'swipe', label: 'SWIPE SENSITIVITY', section: 'app',
+    help: 'How far your finger has to slide before a swipe turns Pac-Man. HIGH and VERY HIGH react to shorter ' +
+      'swipes, and LOW ignores small slips of the finger.',
+  },
 ];
 /** The note under the rows (the * marks the latched switches). */
 export const NOTE = '* Takes effect after restart. Restart to apply';
@@ -166,18 +231,18 @@ let padExplicit = false;
 export function markPadExplicit() { padExplicit = true; }
 /** Default PAD alignment by screen size: RIGHT on tablets (shortest side >= 600 CSS px / sw600dp), CENTER on phones. */
 export const defaultPadForViewport = (w: number, h: number): PadMode => (Math.min(w, h) >= 600 ? 'right' : 'center');
-/** Settings from their stored JSON: each value is kept only if it is one of the options, else the default. */
-export function parseSettings(
-  raw: unknown,
-  legacyPad: string | null = null,
-  fallbackPad: PadMode = DEFAULT_SETTINGS.pad,
-): Settings {
+/** Settings from their stored JSON: each value is kept only if it is one of the options, else the default. Settings
+ *  stored in older shapes still load: PAD as a boolean, and one `speedup` flag for every game. */
+export function parseSettings(raw: unknown, fallbackPad: PadMode = DEFAULT_SETTINGS.pad): Settings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const s: Settings = { ...DEFAULT_SETTINGS, pad: fallbackPad };
-  if (legacyPad === '0') s.pad = 'hidden';
   if (r.pad === true) s.pad = 'center';
   else if (r.pad === false) s.pad = 'hidden';
-  if (r.speedup === true) { s.speedupPac = true; s.speedupMs = true; s.speedupPlus = true; }
+  if (r.speedup === true) {
+    s.speedupPac = true;
+    s.speedupMs = true;
+    s.speedupPlus = true;
+  }
   for (const k of Object.keys(OPTIONS) as (keyof Settings)[]) {
     if (k === 'pad' && r.padExplicit === false) continue;
     if ((OPTIONS[k] as unknown[]).includes(r[k])) (s as unknown as Record<string, unknown>)[k] = r[k];
@@ -191,8 +256,9 @@ export function loadSettings(): Settings {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>;
     padExplicit = raw.padExplicit === true
-      || (raw.padExplicit === undefined && ((OPTIONS.pad as unknown[]).includes(raw.pad) || typeof raw.pad === 'boolean'));
-    return parseSettings(raw, null, fb);
+      || (raw.padExplicit === undefined
+        && ((OPTIONS.pad as unknown[]).includes(raw.pad) || typeof raw.pad === 'boolean'));
+    return parseSettings(raw, fb);
   } catch {
     padExplicit = false;
     return { ...DEFAULT_SETTINGS, pad: fb };

@@ -13,7 +13,10 @@ export interface Z80State {
   a: number; f: number; b: number; c: number; d: number; e: number; h: number; l: number;
   a_: number; f_: number; b_: number; c_: number; d_: number; e_: number; h_: number; l_: number;
   ix: number; iy: number; sp: number; pc: number; wz: number; i: number; r: number; r7: number;
-  iff1: boolean; iff2: boolean; im: number; halted: boolean; afterEi: boolean; afterLdair?: boolean; irqLine: boolean; t: number;
+  iff1: boolean; iff2: boolean; im: number; halted: boolean; afterEi: boolean; irqLine: boolean; t: number;
+  /** Set right after LD A,I / LD A,R, so an interrupt taken next can clear P/V (the NMOS quirk). Absent in saves
+   *  written before the core tracked it, which load as false. */
+  afterLdair?: boolean;
 }
 export interface Z80 {
   step(): void;

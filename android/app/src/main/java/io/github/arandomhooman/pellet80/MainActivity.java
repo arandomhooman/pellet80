@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction()) && webView != null) {
-                webView.evaluateJavascript("window.__pacBlur && window.__pacBlur()", null);
+                webView.evaluateJavascript("window.__pellet80Blur && window.__pellet80Blur()", null);
             }
         }
     };
@@ -134,11 +134,20 @@ public class MainActivity extends Activity {
             return;
         }
         webView.evaluateJavascript(
-            "(function(){try{return !!(window.__pacBack&&window.__pacBack());}catch(e){return false;}})()",
+            "(function(){try{return !!(window.__pellet80Back&&window.__pellet80Back());}catch(e){return false;}})()",
             result -> {
-                if (!"true".equals(result)) finish();
+                if (!"true".equals(result)) leave();
             }
         );
+    }
+
+    /**
+     * Back with nothing left to close: send the app to the background, as Home does and as Android 12+ does itself
+     * for an app's root screen, instead of finishing the activity. Finishing destroys the WebView, and the WebView
+     * (seen with version 150) then crashes the process when the system trims memory a moment later.
+     */
+    private void leave() {
+        if (!moveTaskToBack(true)) finish();
     }
 
     @Override
@@ -167,7 +176,7 @@ public class MainActivity extends Activity {
         if (hasFocus) {
             hideSystemBars();
         } else if (webView != null) {
-            webView.evaluateJavascript("window.__pacBlur && window.__pacBlur()", null);
+            webView.evaluateJavascript("window.__pellet80Blur && window.__pellet80Blur()", null);
         }
     }
 

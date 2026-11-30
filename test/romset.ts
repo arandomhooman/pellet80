@@ -1,16 +1,17 @@
 // ROM-free unit tests for ZIP unpacker (STORED + DEFLATE + corrupt resilience + merged >512-entry ZIPs),
 // CRC32, MAME PROM/tile/sprite hardware decoders, and chip-pool management. Zero copyrighted ROMs.
-import { crc32, unzip } from '../src/mspac/zip.ts';
+import { crc32, unzip } from '../src/board/zip.ts';
 import {
   applySpeedupPatch, decodePromPalette, decodeSprites5f, decodeTiles5e, decodeWaves1m,
-  decryptPacPlus, hasAnyGameChips, importRomBuffers, isGameReady, missingChips, CHIP_SPECS, type ChipPool,
-} from '../src/mspac/romset.ts';
-import { removeGameRoms, clearAllRoms } from '../src/mspac/romstore.ts';
+  decryptPacPlus, importRomBuffers, isGameReady, missingChips, CHIP_SPECS, type ChipPool,
+} from '../src/board/romset.ts';
+import { removeGameRoms, clearAllRoms } from '../src/board/romstore.ts';
 
 declare const process: { exit(c: number): void };
 let fails = 0;
 const check = (ok: boolean, msg: string) => { if (!ok) { fails++; console.error('FAIL', msg); } };
-const eq = (a: unknown, b: unknown, msg: string) => check(a === b, `${msg}: got ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`);
+const eq = (a: unknown, b: unknown, msg: string) =>
+  check(a === b, `${msg}: got ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`);
 
 async function deflateRaw(input: Uint8Array): Promise<Uint8Array> {
   const cs = new CompressionStream('deflate-raw');
@@ -169,11 +170,14 @@ eq(crc32(new TextEncoder().encode('123456789')), 0xcbf43926, 'CRC32 IEEE standar
 
   // Populate synthetic placeholders directly to test 3-game shared-chip bookkeeping
   for (const spec of CHIP_SPECS) pool[spec.id] = new Uint8Array(spec.size);
-  check(isGameReady('pacman', pool) && isGameReady('mspac', pool) && isGameReady('pacplus', pool), 'full pool -> all 3 games ready');
+  check(isGameReady('pacman', pool) && isGameReady('mspac', pool) && isGameReady('pacplus', pool),
+    'full pool -> all 3 games ready');
   await removeGameRoms('pacman', pool);
-  check(!isGameReady('pacman', pool) && isGameReady('mspac', pool) && isGameReady('pacplus', pool), 'removing pacman keeps mspac & pacplus ready');
+  check(!isGameReady('pacman', pool) && isGameReady('mspac', pool) && isGameReady('pacplus', pool),
+    'removing pacman keeps mspac & pacplus ready');
   await removeGameRoms('mspac', pool);
-  check(!isGameReady('mspac', pool) && isGameReady('pacplus', pool) && !!pool.prom1m && !pool['6e'], 'removing mspac keeps pacplus & shared 82s126.1m');
+  check(!isGameReady('mspac', pool) && isGameReady('pacplus', pool) && !!pool.prom1m && !pool['6e'],
+    'removing mspac keeps pacplus & shared 82s126.1m');
   await removeGameRoms('pacplus', pool);
   eq(CHIP_SPECS.filter((s) => !!pool[s.id]).length, 0, 'removing last game clears shared chips');
   await clearAllRoms(pool);

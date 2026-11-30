@@ -1,5 +1,5 @@
 // The bar, TEST button, Back button and keep-screen-on rules, and the two-step confirm used by QUIT and by 1P / 2P over
-// a saved game. Pure: src/main.ts feeds it the machine state and applies the result; test/ui.ts checks it.
+// a saved game. Pure: src/app/state.ts builds the UiState, src/app/bar.ts applies the result; test/ui.ts checks it.
 
 export interface UiState {
   /** The board runs its built-in diagnostic program: the power-on self-test, or test mode. */
@@ -36,7 +36,17 @@ export function testVisible(s: UiState): boolean {
   return s.serviceSwitch || m === 'test' || (s.showTest && (m === 'attract' || m === 'paused'));
 }
 
-export interface BarButtons { test: boolean; skip: boolean; quit: boolean; coin: boolean; p1: boolean; p2: boolean; set: boolean; sound: boolean; pause: boolean }
+export interface BarButtons {
+  test: boolean;
+  skip: boolean;
+  quit: boolean;
+  coin: boolean;
+  p1: boolean;
+  p2: boolean;
+  set: boolean;
+  sound: boolean;
+  pause: boolean;
+}
 /** Which bar buttons show. In play only PAUSE, SOUND, COIN (not in free play) and SKIP (rack test fitted); paused adds
  *  QUIT and TEST and drops COIN and SKIP; the start screens and test mode have COIN, 1P, 2P and SET. In test mode COIN,
  *  1P and 2P are the raw switches, so COIN shows even in free play. */
@@ -56,26 +66,45 @@ export function barButtons(s: UiState): BarButtons {
 /** The screen may stay on only while a game is being played (not paused, not attract, not test mode). */
 export const keepScreenOn = (s: UiState): boolean => barMode(s) === 'play';
 
-/** Android Back: close the settings screen, pause a running game, otherwise let the app exit (a paused game was saved
- *  when it paused). */
-export type BackAction = 'close' | 'pause' | 'exit';
+/** Android Back over the game: close the settings screen, pause a running game, go from a title screen or the
+ *  power-on self-test to the game picker, otherwise let the app go to the background, as Home does (a paused game
+ *  was saved when it paused). */
+export type BackAction = 'close' | 'pause' | 'picker' | 'exit';
 export function backAction(s: UiState, settingsOpen: boolean): BackAction {
   if (settingsOpen) return 'close';
-  return barMode(s) === 'play' ? 'pause' : 'exit';
+  const mode = barMode(s);
+  if (mode === 'play') return 'pause';
+  return mode === 'attract' || mode === 'boot' ? 'picker' : 'exit';
 }
 
-/** A two-step confirm: the first press arms it for `ms`; a second press of the same button within that time confirms. */
+/** A two-step confirm: the first press arms it for `ms`; a second press of the same button within that time
+ *  confirms. */
 export class Confirm {
   readonly ms: number;
   private key: string | null = null;
   private until = 0;
-  constructor(ms = 3000) { this.ms = ms; }
+
+  constructor(ms = 3000) {
+    this.ms = ms;
+  }
+
   /** True when this press confirms (and disarms); otherwise arms, or re-arms, for `key`. */
   press(key: string, now: number): boolean {
-    if (this.armed(key, now)) { this.disarm(); return true; }
-    this.key = key; this.until = now + this.ms;
+    if (this.armed(key, now)) {
+      this.disarm();
+      return true;
+    }
+    this.key = key;
+    this.until = now + this.ms;
     return false;
   }
-  armed(key: string, now: number): boolean { return this.key === key && now < this.until; }
-  disarm() { this.key = null; this.until = 0; }
+
+  armed(key: string, now: number): boolean {
+    return this.key === key && now < this.until;
+  }
+
+  disarm() {
+    this.key = null;
+    this.until = 0;
+  }
 }

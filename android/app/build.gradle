@@ -46,6 +46,36 @@ android {
     }
 }
 
+// The web app the WebView shows is built by `npm run build` and copied in by `npm run sync` (`npm run apk` does both).
+// Stop when that copy is missing, or older than the web sources it was built from, instead of packaging an app that
+// shows nothing or runs old web code against this shell. The sources are the ones tools/sync_android.mjs checks.
+def webRoot = rootProject.projectDir.parentFile
+def webIndex = file('src/main/assets/public/index.html')
+def webInputs = ['src', 'index.html', 'vite.config.ts', 'package.json', 'assets/fonts'].collect { new File(webRoot, it) }
+def checkWebApp = tasks.register('checkWebApp') {
+    doLast {
+        def fix = 'Run `npm run build && npm run sync` (or `npm run apk`) first.'
+        if (!webIndex.exists()) {
+            throw new GradleException("The web app is missing from ${webIndex.parentFile}. ${fix}")
+        }
+        File newest = null
+        webInputs.each { input ->
+            if (input.isFile()) {
+                if (newest == null || input.lastModified() > newest.lastModified()) newest = input
+            } else if (input.isDirectory()) {
+                input.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+                    if (newest == null || f.lastModified() > newest.lastModified()) newest = f
+                }
+            }
+        }
+        if (newest != null && newest.lastModified() > webIndex.lastModified()) {
+            def changed = webRoot.toPath().relativize(newest.toPath())
+            throw new GradleException("The web app in ${webIndex.parentFile} is older than ${changed}. ${fix}")
+        }
+    }
+}
+tasks.named('preBuild') { dependsOn checkWebApp }
+
 dependencies {
     // Zero third-party Android libraries: pure platform Activity + WebView.
 }

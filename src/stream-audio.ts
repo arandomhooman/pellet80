@@ -1,14 +1,15 @@
-// Live AudioWorklet sound driver for the emulated arcade board (src/wsg-worklet.ts + src/mspac/worklet-core.ts).
+// Live AudioWorklet sound driver for the emulated arcade board (src/wsg-worklet.ts + src/board/worklet-core.ts).
 // Runs 96 kHz Namco WSG synthesis and band-limited resampling off the main thread; the main thread only posts the
 // 9 register numbers per 60.606 Hz video frame. Zero hardcoded ROM sound tables.
-import type { WsgRegTuple } from './mspac/worklet-core.ts';
+import type { WsgRegTuple } from './board/worklet-core.ts';
 
 /** 1.0 = WSG full scale (3 voices at volume 15); loudest mixes peak near 0.65, keeping headroom with no clipping. */
 const MASTER_GAIN = 1.1;
 
-export type LiveAudioCtx = Pick<AudioContext, 'sampleRate' | 'state' | 'destination' | 'resume' | 'suspend' | 'createGain'> & {
-  audioWorklet?: AudioContext['audioWorklet'];
-};
+export type LiveAudioCtx =
+  Pick<AudioContext, 'sampleRate' | 'state' | 'destination' | 'resume' | 'suspend' | 'createGain'> & {
+    audioWorklet?: AudioContext['audioWorklet'];
+  };
 
 export interface WsgRegs { freq: readonly number[]; vol: readonly number[]; wave: readonly number[] }
 
@@ -56,7 +57,9 @@ export class LiveSound {
   unlock() {
     if (typeof document !== 'undefined' && !document.hidden) this.hidden = false;
     if (!this.ctx) this.init();
-    if (this.streamWanted && this.workletUrl && !this.streamNode && !this.streamOpening) this.openStream(this.workletUrl);
+    if (this.streamWanted && this.workletUrl && !this.streamNode && !this.streamOpening) {
+      this.openStream(this.workletUrl);
+    }
     if (this.ctx && !this.held && !this.hidden && this.ctx.state !== 'running') this.startResume(true);
   }
 
@@ -72,9 +75,11 @@ export class LiveSound {
 
   get rate(): number { return this.ctx?.sampleRate ?? 48000; }
 
-  /** True when the worklet is ready, unmuted, and active (or mid-resume so the first frames after unpause aren't dropped). */
+  /** True when the worklet is ready, unmuted, and active (or mid-resume, so the first frames after unpause aren't
+   *  dropped). */
   get streamActive(): boolean {
-    return !!this.streamNode && !this.muted && !this.held && !this.hidden && (this.ctx?.state === 'running' || this.resuming);
+    return !!this.streamNode && !this.muted && !this.held && !this.hidden &&
+      (this.ctx?.state === 'running' || this.resuming);
   }
 
   /** Supply the 8x32 4-bit waveforms from sound PROM 82s126.1m (stored for late worklet init, or posted live). */

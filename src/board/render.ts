@@ -1,8 +1,7 @@
-// Standalone emulated-board renderer (zero dependencies on the legacy hand-written Pac-Man engine or bundled art).
-// Draws the 28x36 tilemap (0x4000-0x47FF, rotated 180 deg when flip latch 0x5003 is set) and the 8 hardware sprites
-// (0x4FF0-0x4FFF + 0x5060-0x506F) through src/mspac/gfx.ts.
+// Draws the board's picture from its memory: the 28x36 tilemap (0x4000-0x47FF, rotated 180 deg when flip latch
+// 0x5003 is set) and the 8 hardware sprites (0x4FF0-0x4FFF + 0x5060-0x506F), through src/board/gfx.ts.
 import { tileCanvas, spriteCanvas, drawText } from './gfx.ts';
-import { screenPos, DRAW_ORDER, WRAP_DY, CLIP_TOP, CLIP_BOTTOM, type HwSprite } from '../spritepos.ts';
+import { screenPos, DRAW_ORDER, WRAP_DY, CLIP_TOP, CLIP_BOTTOM, type HwSprite } from './spritepos.ts';
 import type { Board } from './board.ts';
 
 export const W = 224, H = 288;
@@ -23,7 +22,8 @@ class TileLayer {
   private readonly shadow = new Int32Array(ROWS * COLS).fill(-1);
   constructor() {
     this.canvas = document.createElement('canvas');
-    this.canvas.width = W; this.canvas.height = H;
+    this.canvas.width = W;
+    this.canvas.height = H;
     this.ctx = this.canvas.getContext('2d')!;
     this.ctx.imageSmoothingEnabled = false;
   }
@@ -50,14 +50,19 @@ export function renderBoard(ctx: CanvasRenderingContext2D, b: Board, paused: boo
   layer.update(mem.subarray(0x4000, 0x4800));
   ctx.save();
   ctx.imageSmoothingEnabled = false;
-  if (b.latch[3]) { ctx.translate(W, H); ctx.scale(-1, -1); }
+  if (b.latch[3]) {
+    ctx.translate(W, H);
+    ctx.scale(-1, -1);
+  }
   ctx.drawImage(layer.canvas, 0, 0);
   if (paused) drawText(ctx, 'PAUSED', 20, 11, 0x09);
   ctx.restore();
   for (let n = 0; n < 8; n++) {
     const s = emuSlots[n];
-    s.code = hwToRomCode(mem[0x4ff0 + 2 * n]); s.color = mem[0x4ff1 + 2 * n];
-    s.b0 = b.spriteXY[2 * n]; s.b1 = b.spriteXY[2 * n + 1];
+    s.code = hwToRomCode(mem[0x4ff0 + 2 * n]);
+    s.color = mem[0x4ff1 + 2 * n];
+    s.b0 = b.spriteXY[2 * n];
+    s.b1 = b.spriteXY[2 * n + 1];
   }
   ctx.save();
   ctx.beginPath();

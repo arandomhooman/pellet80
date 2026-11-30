@@ -121,8 +121,8 @@ export function setupGamepad(h: GamepadHandlers) {
   startLoop();
 }
 
-/** Keyboard (desktop testing), swipe-anywhere, and the on-screen D-pad all feed one callback. `swipeThreshold` is how far
- *  (CSS px) a finger must move before it counts as a swipe (SWIPE SENSITIVITY), read at every move. */
+/** Keyboard (desktop testing), swipe-anywhere, and the on-screen D-pad all feed one callback. `swipeThreshold` is how
+ *  far (CSS px) a finger must move before it counts as a swipe (SWIPE SENSITIVITY), read at every move. */
 export function setupInput(
   onDir: (d: Dir) => void,
   onTap: () => void,
@@ -143,7 +143,8 @@ export function setupInput(
     }
   });
 
-  // Swipe: direction follows the finger; re-anchors so you can steer without lifting. Ignores extra fingers while active.
+  // Swipe: direction follows the finger; re-anchors so you can steer without lifting. Ignores extra fingers while
+  // active.
   let ax = 0, ay = 0, id: number | null = null, swiped = false;
   addEventListener('pointerdown', (e) => {
     if (id !== null) return;

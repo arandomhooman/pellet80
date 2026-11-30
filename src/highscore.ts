@@ -13,6 +13,10 @@ export const mergeHigh = (stored: number, current: number): number => Math.max(s
 /** The high score a RESUME LEVEL save continues with. ON: the larger of the current and the saved one. OFF: the save's
  *  high score is not brought back (the board forgets it at power-off); only the save's own scores count, since the ROM
  *  keeps the high score at least as large as every score (0x2A8C). */
-export function resumeHigh(saveHigh: boolean, current: number, save: { high: number; scores: readonly number[] }): number {
+export function resumeHigh(
+  saveHigh: boolean,
+  current: number,
+  save: { high: number; scores: readonly number[] },
+): number {
   return saveHigh ? Math.max(current, save.high) : Math.max(current, ...save.scores);
 }
