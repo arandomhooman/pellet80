@@ -1,4 +1,6 @@
 // The bridge to the Android shell (MainActivity.java). In a plain browser it is absent and every call is a no-op.
+import type { VibrationPattern } from '../haptics.ts';
+
 declare global {
   interface Window {
     /** Set once the app has started; index.html shows an "update WebView" note when it never is. */
@@ -11,6 +13,8 @@ declare global {
     AndroidApp?: {
       setKeepScreenOn?: (on: boolean) => void;
       setGestureExclusion?: (topCss: number, bottomCss: number) => void;
+      /** A navigator.vibrate() pattern as text ("250", "25,50,40"); false = not sent. */
+      vibrate?: (pattern: string) => boolean;
     };
   }
 }
@@ -26,4 +30,15 @@ export function setGestureExclusion(top: number, bottom: number) {
   try {
     window.AndroidApp?.setGestureExclusion?.(top, bottom);
   } catch { /* no bridge */ }
+}
+
+/** Buzz for a game event. In the app the shell does it: Android takes navigator.vibrate()'s short buzzes for touch
+ *  feedback, which the phone's Touch feedback switch turns off, while the shell's count as a game's (media)
+ *  vibration. In a plain browser, navigator.vibrate(). */
+export function vibrate(pattern: VibrationPattern) {
+  try {
+    const bridge = window.AndroidApp;
+    if (bridge?.vibrate) bridge.vibrate(typeof pattern === 'number' ? String(pattern) : pattern.join(','));
+    else navigator.vibrate?.(pattern);
+  } catch { /* no vibration */ }
 }

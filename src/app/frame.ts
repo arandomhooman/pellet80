@@ -1,8 +1,8 @@
 // What a frame does (src/app/clock.ts decides when): one video frame of the board with its sound, haptics and
 // status changes, and once per display frame the autosave, the bar and the picture.
-import type { VibrationPattern } from '../haptics.ts';
 import type { Machine } from '../board/machine.ts';
 import { renderBoard } from '../board/render.ts';
+import { vibrate } from './android.ts';
 import { showLamps, syncUi, syncUiIfStatusChanged } from './bar.ts';
 import { onBoot } from './cabinet.ts';
 import { ctx } from './dom.ts';
@@ -12,13 +12,6 @@ import { haptics, rawSwitches, session, settings, sound } from './state.ts';
 
 const AUTOSAVE_MS = 4000;
 let lastSave = 0;
-
-function vibrate(pattern: VibrationPattern) {
-  if (!settings.haptics) return;
-  try {
-    navigator.vibrate?.(pattern);
-  } catch { /* unsupported */ }
-}
 
 /** Run the board for one video frame: set its switches, run it, pass its sound registers on, and act on what
  *  happened. */
@@ -46,7 +39,7 @@ export function stepBoard(m: Machine) {
   }
 
   const buzz = haptics.update(m.board.mem, m.inMaze);
-  if (buzz !== null) vibrate(buzz);
+  if (buzz !== null && settings.haptics) vibrate(buzz);
 
   onBoot();
   if (m.inGame !== wasInGame) {

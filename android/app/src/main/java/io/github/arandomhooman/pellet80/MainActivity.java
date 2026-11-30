@@ -9,10 +9,15 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.VibrationAttributes;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.View;
@@ -43,7 +48,8 @@ import java.util.Map;
 /**
  * Minimal zero-dependency Android shell for Pellet80.
  * Serves bundled web assets locally from assets/public/ over https://localhost/ (no INTERNET permission needed),
- * handles multi-file ROM selection, immersive fullscreen, gesture exclusion over the maze, and predictive Back.
+ * handles multi-file ROM selection, immersive fullscreen, gesture exclusion over the maze, predictive Back, and the
+ * game's haptics.
  */
 public class MainActivity extends Activity {
 
@@ -390,10 +396,82 @@ public class MainActivity extends Activity {
 
     public static final class AndroidApp {
 
+        /** A game's buzz, for Android before 13: it counts as media vibration. */
+        private static final AudioAttributes GAME_BUZZ =
+            new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build();
+        private static final int MAX_BUZZ_PARTS = 16;
+        private static final long MAX_BUZZ_MS = 2000;
+
         private final MainActivity activity;
+        /** Null when the device has no vibrator. */
+        private final Vibrator vibrator;
 
         AndroidApp(MainActivity activity) {
             this.activity = activity;
+            Vibrator v = defaultVibrator(activity);
+            this.vibrator = v != null && v.hasVibrator() ? v : null;
+        }
+
+        @SuppressWarnings("deprecation")
+        private static Vibrator defaultVibrator(Context context) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager manager = context.getSystemService(VibratorManager.class);
+                return manager != null ? manager.getDefaultVibrator() : null;
+            }
+            return (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+        }
+
+        /**
+         * The buzz for a game event (src/app/android.ts). {@code pattern} is a navigator.vibrate() pattern as text:
+         * "250" for one buzz, or "25,50,40" for on, off, on, ... in ms. navigator.vibrate reaches the motor too, but
+         * Android files a short buzz that does not say what it is for as touch feedback, so turning off the phone's
+         * Touch feedback switch silenced the game. Sent from here it is media vibration, the kind Android files games
+         * under. Returns false when nothing was sent: no vibrator, or a pattern this does not take.
+         */
+        @JavascriptInterface
+        @SuppressWarnings("deprecation")
+        public boolean vibrate(String pattern) {
+            long[] timings = buzzTimings(pattern);
+            if (vibrator == null || timings == null) return false;
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    VibrationEffect effect = timings.length == 2
+                        ? VibrationEffect.createOneShot(timings[1], VibrationEffect.DEFAULT_AMPLITUDE)
+                        : VibrationEffect.createWaveform(timings, -1);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_MEDIA));
+                    } else {
+                        vibrator.vibrate(effect, GAME_BUZZ);
+                    }
+                } else {
+                    vibrator.vibrate(timings, -1, GAME_BUZZ);
+                }
+                return true;
+            } catch (RuntimeException e) {
+                return false;
+            }
+        }
+
+        /** "25,50,40" -> {0, 25, 50, 40}, since Android's patterns start with a pause. Null unless every part is a
+         *  whole number of ms in range and some buzz is longer than 0. */
+        private static long[] buzzTimings(String pattern) {
+            if (pattern == null) return null;
+            String[] parts = pattern.split(",", -1);
+            if (parts.length > MAX_BUZZ_PARTS) return null;
+            long[] timings = new long[parts.length + 1];
+            boolean buzzes = false;
+            for (int i = 0; i < parts.length; i++) {
+                long ms;
+                try {
+                    ms = Long.parseLong(parts[i].trim());
+                } catch (NumberFormatException e) {
+                    return null;
+                }
+                if (ms < 0 || ms > MAX_BUZZ_MS) return null;
+                timings[i + 1] = ms;
+                if (i % 2 == 0 && ms > 0) buzzes = true;
+            }
+            return buzzes ? timings : null;
         }
 
         @JavascriptInterface

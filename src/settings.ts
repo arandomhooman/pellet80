@@ -181,7 +181,8 @@ export const ROWS: readonly Row[] = [
   {
     key: 'haptics', label: 'HAPTICS', section: 'app',
     help: 'ON makes the phone buzz briefly when eating a power pellet, ghost, or fruit, winning an extra life, ' +
-      'or getting caught by a ghost. It buzzes even while the sound is muted.',
+      'or getting caught by a ghost. It buzzes even while the sound is muted. If it stays still, check that ' +
+      'Media vibration is on in the phone\'s vibration settings.',
   },
   {
     key: 'pad', label: 'PAD', section: 'app',
