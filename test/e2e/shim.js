@@ -131,7 +131,8 @@
   window.AndroidApp = {
     setKeepScreenOn(on) { push('bridge', { call: 'keepOn', args: [on] }); },
     setGestureExclusion(top, bottom) { push('bridge', { call: 'gesture', args: [Math.round(top * 100) / 100, Math.round(bottom * 100) / 100] }); },
-    // logged like navigator.vibrate's pattern above, so a build that buzzes either way gives the same log
+    // logged like navigator.vibrate's pattern above, so a build that buzzes either way gives the same log; the
+    // strength (the second argument, which navigator.vibrate has no room for) is not logged
     vibrate(text) { const s = String(text); push('vib', { p: s.includes(',') ? `[${s}]` : s }); return true; },
   };
 

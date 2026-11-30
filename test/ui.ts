@@ -78,23 +78,29 @@ declare const process: { exit(c: number): void };
   check(nextValue('volume', 100) === 75 && nextValue('volume', 25) === 100, 'VOLUME steps down from 100% and wraps');
   check(nextValue('swipe', 14) === 10 && nextValue('swipe', 7) === 20,
     'SWIPE SENSITIVITY: NORMAL -> HIGH ... VERY HIGH -> LOW');
+  check(['light', 'normal', 'strong', 'off'].map((v, i, a) => nextValue('haptics', v as never) === a[(i + 1) % 4] &&
+    valueLabel('haptics', v as never) === v.toUpperCase()).every(Boolean),
+    'HAPTICS: LIGHT -> NORMAL -> STRONG -> OFF -> LIGHT');
 }
 
 // ---- stored settings: defaults, bad values, the old PAD key; latching
 {
   const d = parseSettings({});
   check(JSON.stringify(d) === JSON.stringify(DEFAULT_SETTINGS), 'empty -> defaults');
-  check(!d.showTest && d.volume === 100 && d.haptics && d.pad === 'center' && d.swipe === 14,
-    'defaults: TEST BUTTONS OFF, 100%, haptics ON, pad center, 14 px');
+  check(!d.showTest && d.volume === 100 && d.haptics === 'light' && d.pad === 'center' && d.swipe === 14,
+    'defaults: TEST BUTTONS OFF, 100%, haptics LIGHT, pad center, 14 px');
   const s = parseSettings({
-    lives: 5, coinage: 'free', hard: true, showTest: true, volume: 50, swipe: 7, pad: 'right', haptics: false,
+    lives: 5, coinage: 'free', hard: true, showTest: true, volume: 50, swipe: 7, pad: 'right', haptics: 'strong',
     cocktail: 'yes', bonus: 12345,
   });
   check(
     s.lives === 5 && s.coinage === 'free' && s.hard && s.showTest && s.volume === 50 && s.swipe === 7 &&
-    s.pad === 'right' && !s.haptics,
+    s.pad === 'right' && s.haptics === 'strong',
     'stored values kept',
   );
+  check(parseSettings({ haptics: true }).haptics === 'light' && parseSettings({ haptics: false }).haptics === 'off' &&
+    parseSettings({ haptics: 'loud' }).haptics === 'light',
+    'HAPTICS stored as a boolean: ON -> LIGHT, OFF -> OFF; an unknown level -> LIGHT');
   check(s.cocktail === false && s.bonus === 10000, 'invalid values -> default');
   check(parseSettings(null).lives === 3 && parseSettings('x').lives === 3, 'garbage -> defaults');
   check(

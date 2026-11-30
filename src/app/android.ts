@@ -13,8 +13,9 @@ declare global {
     AndroidApp?: {
       setKeepScreenOn?: (on: boolean) => void;
       setGestureExclusion?: (topCss: number, bottomCss: number) => void;
-      /** A navigator.vibrate() pattern as text ("250", "25,50,40"); false = not sent. */
-      vibrate?: (pattern: string) => boolean;
+      /** A navigator.vibrate() pattern as text ("250", "25,50,40") at a strength of 1 to 255, or -1 for the
+       *  phone's own; false = not sent. */
+      vibrate?: (pattern: string, strength: number) => boolean;
     };
   }
 }
@@ -32,13 +33,14 @@ export function setGestureExclusion(top: number, bottom: number) {
   } catch { /* no bridge */ }
 }
 
-/** Buzz for a game event. In the app the shell does it: Android takes navigator.vibrate()'s short buzzes for touch
- *  feedback, which the phone's Touch feedback switch turns off, while the shell's count as a game's (media)
- *  vibration. In a plain browser, navigator.vibrate(). */
-export function vibrate(pattern: VibrationPattern) {
+/** Buzz for a game event, at `strength` (1 to 255, or -1 for the phone's own). In the app the shell does it: Android
+ *  takes navigator.vibrate()'s short buzzes for touch feedback, which the phone's Touch feedback switch turns off,
+ *  while the shell's count as a game's (media) vibration. In a plain browser, navigator.vibrate(), which has no
+ *  strength. */
+export function vibrate(pattern: VibrationPattern, strength: number) {
   try {
     const bridge = window.AndroidApp;
-    if (bridge?.vibrate) bridge.vibrate(typeof pattern === 'number' ? String(pattern) : pattern.join(','));
+    if (bridge?.vibrate) bridge.vibrate(typeof pattern === 'number' ? String(pattern) : pattern.join(','), strength);
     else navigator.vibrate?.(pattern);
   } catch { /* no vibration */ }
 }

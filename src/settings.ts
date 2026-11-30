@@ -5,6 +5,7 @@ import type { GameKind } from './board/romset.ts';
 
 export type Coinage = 'free' | '1c1c' | '1c2c' | '2c1c';
 export type PadMode = 'center' | 'left' | 'right' | 'hidden';
+export type HapticLevel = 'off' | 'light' | 'normal' | 'strong';
 export interface Settings {
   coinage: Coinage;               // coins needed per credit (free play = no coins)
   lives: 1 | 2 | 3 | 5;           // lives per game
@@ -20,7 +21,7 @@ export interface Settings {
   resume: boolean;                // RESUME LEVEL: save the game in progress when the app is paused or closed
   showTest: boolean;              // TEST BUTTONS: the bar's TEST (service switch) button on start screens and paused
   volume: 25 | 50 | 75 | 100;     // VOLUME, percent of full
-  haptics: boolean;               // HAPTICS: short buzzes on ghost eaten, fruit, extra life, and death
+  haptics: HapticLevel;           // HAPTICS: how hard the buzzes on game events are (src/haptics.ts), or OFF
   crt: boolean;                   // CRT SCANLINES: subtle horizontal arcade monitor scanlines over the screen
   pad: PadMode;                   // PAD: on-screen arrow buttons alignment (CENTER / LEFT / RIGHT / HIDDEN)
   swipe: 20 | 14 | 10 | 7;        // SWIPE SENSITIVITY: how far (CSS px) a finger moves before it counts as a swipe
@@ -33,7 +34,7 @@ export const DEFAULT_SETTINGS: Settings = {
   coinage: '1c1c', lives: 3, bonus: 10000, hard: false, speedupPac: false, speedupMs: false, speedupPlus: false,
   altNames: false, cocktail: false, rackTest: false,
   saveHigh: true, resume: true,   // app options, ON by default (the user's choice; a board keeps neither)
-  showTest: false, volume: 100, haptics: true, crt: false, pad: 'center', swipe: 14,
+  showTest: false, volume: 100, haptics: 'light', crt: false, pad: 'center', swipe: 14,
 };
 
 /** Every value of each setting, in the order a tap on its value button steps through them (wrapping round). */
@@ -52,7 +53,7 @@ export const OPTIONS = {
   resume: [true, false],
   showTest: [false, true],
   volume: [100, 75, 50, 25] as Settings['volume'][],
-  haptics: [true, false],
+  haptics: ['off', 'light', 'normal', 'strong'] as HapticLevel[],
   crt: [false, true],
   pad: ['center', 'left', 'right', 'hidden'] as PadMode[],
   swipe: [20, 14, 10, 7] as Settings['swipe'][],
@@ -61,6 +62,7 @@ export const LABELS = {
   coinage: { free: 'FREE PLAY', '1c1c': '1 COIN 1 CREDIT', '1c2c': '1 COIN 2 CREDITS', '2c1c': '2 COINS 1 CREDIT' },
   bonus: { 10000: '10000', 15000: '15000', 20000: '20000', 0: 'NONE' },
   pad: { center: 'CENTER', left: 'LEFT', right: 'RIGHT', hidden: 'HIDDEN' },
+  haptics: { off: 'OFF', light: 'LIGHT', normal: 'NORMAL', strong: 'STRONG' },
   swipe: { 20: 'LOW', 14: 'NORMAL', 10: 'HIGH', 7: 'VERY HIGH' },
 } as const;
 
@@ -180,9 +182,9 @@ export const ROWS: readonly Row[] = [
   },
   {
     key: 'haptics', label: 'HAPTICS', section: 'app',
-    help: 'ON makes the phone buzz briefly when eating a power pellet, ghost, or fruit, winning an extra life, ' +
-      'or getting caught by a ghost. It buzzes even while the sound is muted. If it stays still, check that ' +
-      'Media vibration is on in the phone\'s vibration settings.',
+    help: 'How hard the phone buzzes when you eat a power pellet, ghost, or fruit, win an extra life, or get ' +
+      'caught by a ghost. OFF turns it off, and each tap gives a sample buzz. It buzzes even while the sound is ' +
+      'muted. If it stays still, check that Media vibration is on in the phone\'s vibration settings.',
   },
   {
     key: 'pad', label: 'PAD', section: 'app',
@@ -216,6 +218,7 @@ export function valueLabel<K extends keyof Settings>(key: K, v: Settings[K]): st
     case 'cocktail': return v ? 'FLIPPED' : 'NORMAL';
     case 'rackTest': return v ? 'FITTED' : 'NONE';
     case 'pad': return LABELS.pad[v as PadMode];
+    case 'haptics': return LABELS.haptics[v as HapticLevel];
     default: return v ? 'ON' : 'OFF';
   }
 }
@@ -233,12 +236,14 @@ export function markPadExplicit() { padExplicit = true; }
 /** Default PAD alignment by screen size: RIGHT on tablets (shortest side >= 600 CSS px / sw600dp), CENTER on phones. */
 export const defaultPadForViewport = (w: number, h: number): PadMode => (Math.min(w, h) >= 600 ? 'right' : 'center');
 /** Settings from their stored JSON: each value is kept only if it is one of the options, else the default. Settings
- *  stored in older shapes still load: PAD as a boolean, and one `speedup` flag for every game. */
+ *  stored in older shapes still load: PAD as a boolean, one `speedup` flag for every game, and HAPTICS as a boolean
+ *  (ON becomes the default strength). */
 export function parseSettings(raw: unknown, fallbackPad: PadMode = DEFAULT_SETTINGS.pad): Settings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const s: Settings = { ...DEFAULT_SETTINGS, pad: fallbackPad };
   if (r.pad === true) s.pad = 'center';
   else if (r.pad === false) s.pad = 'hidden';
+  if (r.haptics === false) s.haptics = 'off';
   if (r.speedup === true) {
     s.speedupPac = true;
     s.speedupMs = true;

@@ -4,10 +4,12 @@ import {
   isLatched, markPadExplicit, nextValue, NOTE, ROWS, saveSettings, SECTIONS, valueLabel, type Row, type Settings,
 } from '../settings.ts';
 import { Confirm } from '../ui.ts';
+import { BUZZ } from '../haptics.ts';
 import type { GameKind } from '../board/romset.ts';
 import { showToast, syncUi } from './bar.ts';
 import { ensureLoop, restartClock } from './clock.ts';
 import { make, pickerEl, settingsEl } from './dom.ts';
+import { buzz } from './frame.ts';
 import { updateGestureExclusion } from './layout.ts';
 import { clearStoredHigh, dropSavedHigh, saveHigh, storedHigh } from './saves.ts';
 import { session, settings, sound, startConfirm } from './state.ts';
@@ -145,6 +147,7 @@ function setSetting<K extends keyof Settings>(key: K, value: Settings[K]) {
   saveSettings(settings);
   if (key === 'saveHigh' && settings.saveHigh) saveHigh();   // never lowers the stored one
   if (key === 'volume') sound.setVolume(settings.volume / 100);
+  if (key === 'haptics') buzz([...BUZZ.powerPellet]);   // a sample at the new strength
   if (key === 'speedupPac' || key === 'speedupMs' || key === 'speedupPlus') session.machine?.syncSpeedup();
   syncUi();   // TEST BUTTONS, RACK TEST (SKIP), PAD, RESUME LEVEL (CONT)
 }

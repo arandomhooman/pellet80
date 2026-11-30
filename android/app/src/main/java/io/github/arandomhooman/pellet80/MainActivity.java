@@ -401,15 +401,21 @@ public class MainActivity extends Activity {
             new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build();
         private static final int MAX_BUZZ_PARTS = 16;
         private static final long MAX_BUZZ_MS = 2000;
+        /** VibrationEffect.DEFAULT_AMPLITUDE: the phone's own strength. */
+        private static final int PHONE_STRENGTH = -1;
 
         private final MainActivity activity;
         /** Null when the device has no vibrator. */
         private final Vibrator vibrator;
+        /** The vibrator can buzz at a chosen strength, not just on or off. */
+        private final boolean strengthControl;
 
         AndroidApp(MainActivity activity) {
             this.activity = activity;
             Vibrator v = defaultVibrator(activity);
             this.vibrator = v != null && v.hasVibrator() ? v : null;
+            this.strengthControl = vibrator != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && vibrator.hasAmplitudeControl();
         }
 
         @SuppressWarnings("deprecation")
@@ -423,21 +429,29 @@ public class MainActivity extends Activity {
 
         /**
          * The buzz for a game event (src/app/android.ts). {@code pattern} is a navigator.vibrate() pattern as text:
-         * "250" for one buzz, or "25,50,40" for on, off, on, ... in ms. navigator.vibrate reaches the motor too, but
-         * Android files a short buzz that does not say what it is for as touch feedback, so turning off the phone's
-         * Touch feedback switch silenced the game. Sent from here it is media vibration, the kind Android files games
-         * under. Returns false when nothing was sent: no vibrator, or a pattern this does not take.
+         * "250" for one buzz, or "25,50,40" for on, off, on, ... in ms. {@code strength} is 1 to 255, or -1 for the
+         * phone's own; a vibrator that cannot vary its strength buzzes at its own. navigator.vibrate reaches the motor
+         * too, but Android files a short buzz that does not say what it is for as touch feedback, so turning off the
+         * phone's Touch feedback switch silenced the game. Sent from here it is media vibration, the kind Android files
+         * games under. Returns false when nothing was sent: no vibrator, or a pattern or strength this does not take.
          */
         @JavascriptInterface
         @SuppressWarnings("deprecation")
-        public boolean vibrate(String pattern) {
+        public boolean vibrate(String pattern, int strength) {
             long[] timings = buzzTimings(pattern);
             if (vibrator == null || timings == null) return false;
+            if (strength != PHONE_STRENGTH && (strength < 1 || strength > 255)) return false;
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    VibrationEffect effect = timings.length == 2
-                        ? VibrationEffect.createOneShot(timings[1], VibrationEffect.DEFAULT_AMPLITUDE)
-                        : VibrationEffect.createWaveform(timings, -1);
+                    int amplitude = strengthControl ? strength : VibrationEffect.DEFAULT_AMPLITUDE;
+                    VibrationEffect effect;
+                    if (timings.length == 2) {
+                        effect = VibrationEffect.createOneShot(timings[1], amplitude);
+                    } else {
+                        int[] amplitudes = new int[timings.length];   // 0 for the pauses: index 0 and the even ones
+                        for (int i = 1; i < timings.length; i += 2) amplitudes[i] = amplitude;
+                        effect = VibrationEffect.createWaveform(timings, amplitudes, -1);
+                    }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_MEDIA));
                     } else {

@@ -1,8 +1,27 @@
 // HAPTICS: which buzz, if any, the frame just run calls for. It reads the game's RAM and remembers the previous
 // frame's values, so each event buzzes once, on its rising edge. DOM-free (test/haptics.ts checks it).
+import type { HapticLevel } from './settings.ts';
 
 /** A navigator.vibrate() pattern: one duration in ms, or alternating on / off durations. */
 export type VibrationPattern = number | number[];
+
+/** How each HAPTICS level buzzes: the motor's strength (1 to 255, or -1 for the phone's own) and a factor on how
+ *  long each buzz lasts. STRONG lasts longer too, since the phone's own strength may already be its full one. A
+ *  phone that cannot vary the strength buzzes LIGHT like NORMAL. */
+export const LEVELS = {
+  light: { strength: 102, stretch: 1 },
+  normal: { strength: -1, stretch: 1 },
+  strong: { strength: 255, stretch: 1.5 },
+} as const satisfies Record<Exclude<HapticLevel, 'off'>, { strength: number; stretch: number }>;
+
+/** `pattern` at a HAPTICS level: its buzzes (the even positions; the odd ones are pauses) stretched, and the strength
+ *  to play them at. Null for OFF. */
+export function atLevel(pattern: VibrationPattern, level: HapticLevel): { pattern: VibrationPattern; strength: number } | null {
+  if (level === 'off') return null;
+  const { strength, stretch } = LEVELS[level];
+  const scale = (ms: number, i: number) => (i % 2 === 0 ? Math.round(ms * stretch) : ms);
+  return { pattern: typeof pattern === 'number' ? scale(pattern, 0) : pattern.map(scale), strength };
+}
 
 const DYING = 0x4da5;            // set the moment a ghost catches the player
 const FRIGHTENED = 0x4da6;       // set while a power pellet is in effect

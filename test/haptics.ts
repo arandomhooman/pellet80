@@ -1,6 +1,6 @@
 // HAPTICS edge detection (src/haptics.ts) on a made-up RAM: each event buzzes once, only in the maze, and the
-// strongest wins. Run via `npm test`.
-import { BUZZ, Haptics, type VibrationPattern } from '../src/haptics.ts';
+// strongest wins. Then the HAPTICS levels. Run via `npm test`.
+import { atLevel, BUZZ, Haptics, type VibrationPattern } from '../src/haptics.ts';
 
 declare const process: { exit(c: number): void };
 let fails = 0;
@@ -114,6 +114,21 @@ const ram = () => new Uint8Array(0x5000);
   check(h.update(blue, true) === null, 'sync also takes the time left');
   blue[REQ1] = 0x01;
   check(same(h.update(blue, true), BUZZ.extraLife), 'new events after a sync still buzz');
+}
+
+// ---- HAPTICS levels: the strength sent, and STRONG's longer buzzes (the pauses keep their length)
+{
+  const show = (b: ReturnType<typeof atLevel>) => JSON.stringify(b);
+  check(atLevel(BUZZ.death, 'off') === null && atLevel([18, 22, 34], 'off') === null, 'OFF -> no buzz');
+  check(show(atLevel(BUZZ.death, 'light')) === '{"pattern":250,"strength":102}', 'LIGHT: same length, strength 102');
+  check(show(atLevel([18, 22, 34], 'normal')) === '{"pattern":[18,22,34],"strength":-1}',
+    'NORMAL: same length, the phone\'s own strength');
+  check(show(atLevel([18, 22, 34], 'strong')) === '{"pattern":[27,22,51],"strength":255}',
+    'STRONG: buzzes 1.5 times as long, pauses unchanged, full strength');
+  check(show(atLevel(BUZZ.ghostEaten, 'strong')) === '{"pattern":45,"strength":255}', 'STRONG single buzz');
+  const pellet: VibrationPattern = [...BUZZ.powerPellet];
+  atLevel(pellet, 'strong');
+  check(same(pellet, BUZZ.powerPellet), 'the pattern given is not changed');
 }
 
 if (fails) { console.error(`haptics: ${fails} failure(s)`); process.exit(1); }

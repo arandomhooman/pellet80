@@ -24,7 +24,7 @@ No bundled ROMs, no native dependencies, no `INTERNET` permission.
 - Per-game speedup mod (`pacfast.6f`)
 - Auto-save and instant resume
 - Swipe controls, sliding D-pad (`CENTER` / `LEFT` / `RIGHT` / `HIDDEN`), Bluetooth/USB gamepads, and landscape layout for tablets/handhelds
-- Optional CRT scanlines and haptics
+- Optional CRT scanlines, and haptics at three strengths
 
 ## Controls
 
