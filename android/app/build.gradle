@@ -46,12 +46,19 @@ android {
     }
 }
 
-// The web app the WebView shows is built by `npm run build` and copied in by `npm run sync` (`npm run apk` does both).
-// Stop when that copy is missing, or older than the web sources it was built from, instead of packaging an app that
-// shows nothing or runs old web code against this shell. The sources are the ones tools/sync_android.mjs checks.
+// The web app the WebView shows is built by `npm run build` and copied in by `npm run sync` (`npm run apk` does both),
+// along with the license texts. Stop when that copy is missing, or older than the web sources it was built from, or
+// a license copy differs from its source, instead of packaging an app that shows nothing or runs old web code
+// against this shell. The sources are the ones tools/sync_android.mjs checks; a folder's own time counts too, since
+// deleting or renaming a file changes it.
 def webRoot = rootProject.projectDir.parentFile
 def webIndex = file('src/main/assets/public/index.html')
-def webInputs = ['src', 'index.html', 'vite.config.ts', 'package.json', 'assets/fonts'].collect { new File(webRoot, it) }
+def webInputs = [
+    'src', 'index.html', 'vite.config.ts', 'tsconfig.json', 'package.json', 'package-lock.json', 'assets/fonts',
+].collect { new File(webRoot, it) }
+def licenseCopies = [
+    'LICENSE': 'LICENSE', 'THIRD_PARTY_NOTICES.md': 'THIRD_PARTY_NOTICES.md', 'assets/fonts/OFL.txt': 'OFL.txt',
+].collectEntries { src, copy -> [(new File(webRoot, src)): file("src/main/assets/licenses/${copy}")] }
 def checkWebApp = tasks.register('checkWebApp') {
     doLast {
         def fix = 'Run `npm run build && npm run sync` (or `npm run apk`) first.'
@@ -59,18 +66,20 @@ def checkWebApp = tasks.register('checkWebApp') {
             throw new GradleException("The web app is missing from ${webIndex.parentFile}. ${fix}")
         }
         File newest = null
+        def consider = { File f -> if (newest == null || f.lastModified() > newest.lastModified()) newest = f }
         webInputs.each { input ->
-            if (input.isFile()) {
-                if (newest == null || input.lastModified() > newest.lastModified()) newest = input
-            } else if (input.isDirectory()) {
-                input.eachFileRecurse(groovy.io.FileType.FILES) { f ->
-                    if (newest == null || f.lastModified() > newest.lastModified()) newest = f
-                }
-            }
+            if (input.exists()) consider(input)
+            if (input.isDirectory()) input.eachFileRecurse(groovy.io.FileType.ANY) { consider(it) }
         }
         if (newest != null && newest.lastModified() > webIndex.lastModified()) {
             def changed = webRoot.toPath().relativize(newest.toPath())
             throw new GradleException("The web app in ${webIndex.parentFile} is older than ${changed}. ${fix}")
+        }
+        licenseCopies.each { File src, File copy ->
+            if (!copy.exists() || !java.util.Arrays.equals(copy.bytes, src.bytes)) {
+                def changed = webRoot.toPath().relativize(src.toPath())
+                throw new GradleException("The copy of ${changed} in ${copy.parentFile} is missing or out of date. ${fix}")
+            }
         }
     }
 }

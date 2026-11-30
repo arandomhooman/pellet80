@@ -6,7 +6,7 @@ import {
   hasAnyGameChips, importRomBuffers, isGameReady, missingChips,
   type ChipId, type ChipPool, type GameKind,
 } from '../board/romset.ts';
-import { clearAllRoms, loadChipPool, removeGameRoms, saveChipPool } from '../board/romstore.ts';
+import { STORE_TIMEOUT_MS, clearAllRoms, loadChipPool, removeGameRoms, saveChipPool } from '../board/romstore.ts';
 import { byoStatusEl, importBtn, make, manageBtn, romInput, romsEl } from './dom.ts';
 import { updateGestureExclusion } from './layout.ts';
 import { gameLabel, syncPickerUi } from './picker.ts';
@@ -40,33 +40,39 @@ function refreshRomViews() {
 
 // ---- the ROMs stored on the device, read at launch
 const LOADING_TEXT = 'LOADING SAVED ROMS...';
+const unreadText = (err: unknown) => `COULD NOT READ SAVED ROMS (${errorText(err, 'STORAGE ERROR')})`;
+const SLOW_TEXT = unreadText(new Error('Storage not responding'));
 
 /** Read the ROMs stored on the device into the pool. When that takes longer than `patienceMs`, the promise resolves
- *  anyway so the picker can show, its status line saying the ROMs are still loading, and the picker is redrawn when
- *  they arrive. Chips imported in the meantime are kept, and so is a status line an import has set. */
+ *  anyway so the picker can show, its status line saying the ROMs are still loading. After STORE_TIMEOUT_MS the line
+ *  says they could not be read, but the read goes on: ROMs that arrive later are still added and the picker redrawn.
+ *  Chips imported in the meantime are kept, and so is a status line an import or a removal has set. */
 export function loadStoredRoms(patienceMs: number): Promise<void> {
   return new Promise((resolve) => {
     let late = false;
-    const timer = window.setTimeout(() => {
+    const unset = () => !statusText || statusText === LOADING_TEXT;
+    const patience = window.setTimeout(() => {
       late = true;
       setStatus(LOADING_TEXT);
       resolve();
     }, patienceMs);
-    void loadChipPool().then(
+    const slow = window.setTimeout(() => {
+      if (unset()) setStatus(SLOW_TEXT, 'err');
+    }, STORE_TIMEOUT_MS);
+    void loadChipPool(null).then(
       (stored) => {
         for (const spec of CHIP_SPECS) {
           const data = stored[spec.id];
           if (data && !chipPool[spec.id]) chipPool[spec.id] = data;
         }
-        if (statusText === LOADING_TEXT) setStatus(null);
+        if (statusText === LOADING_TEXT || statusText === SLOW_TEXT) setStatus(null);
       },
       (err) => {
-        if (!statusText || statusText === LOADING_TEXT) {
-          setStatus(`COULD NOT READ SAVED ROMS (${errorText(err, 'STORAGE ERROR')})`, 'err');
-        }
+        if (unset() || statusText === SLOW_TEXT) setStatus(unreadText(err), 'err');
       },
     ).finally(() => {
-      clearTimeout(timer);
+      clearTimeout(patience);
+      clearTimeout(slow);
       if (late) refreshRomViews();
       resolve();
     });
@@ -130,8 +136,6 @@ async function importRomFiles(files: FileList | null) {
       unmatchedFiles.push(...one.unmatchedFiles);
       errors.push(...one.errors);
     }
-    const readyAfter = ALL_GAMES.filter((k) => isGameReady(k, staged));
-
     let saveWarn = '';
     if (added.size) {
       for (const id of added) chipPool[id] = staged[id];
@@ -144,7 +148,9 @@ async function importRomFiles(files: FileList | null) {
     const issueNote = errors.length ? ` · ${errors[0].toUpperCase()}`
       : unmatchedFiles.length ? ` · IGNORED ${unmatchedFiles[0]}`
       : '';
-    const newlyReady = readyAfter.filter((k) => !readyBefore.includes(k));
+    // from the pool, not `staged`: stored ROMs that arrived meanwhile count, removed ones do not
+    const newlyReady = ALL_GAMES.filter((k) => isGameReady(k, chipPool) && !readyBefore.includes(k) &&
+      GAME_CHIPS[k].some((id) => added.has(id)));
     if (newlyReady.length) {
       const names = newlyReady.map(gameLabel).join(' & ');
       setStatus(`LOADED ${names}! TAP TO PLAY${issueNote}${saveWarn}`, saveWarn ? 'warn' : 'ok');
@@ -171,6 +177,8 @@ async function importRomFiles(files: FileList | null) {
 /** Two-step confirm of REMOVE (keyed by game) and CLEAR ALL, and the timer that redraws the screen when it lapses. */
 const removeConfirm = new Confirm(3000);
 let removeConfirmTimer = 0;
+/** A removal is waiting on the store (up to STORE_TIMEOUT_MS): REMOVE and CLEAR ALL taps are ignored meanwhile. */
+let removing = false;
 
 function disarmRemove() {
   clearTimeout(removeConfirmTimer);
@@ -189,7 +197,8 @@ interface RemoveSpec {
 }
 
 /** A REMOVE or CLEAR ALL button: the first tap arms it (it then reads `armedLabel`), a second one within 3 s runs
- *  `remove`. Either way the picker and this screen are redrawn. `now` is the time the screen is being drawn for. */
+ *  `remove`, with REMOVING... on the status line until it ends. Either way the picker and this screen are redrawn.
+ *  `now` is the time the screen is being drawn for. */
 function removeButton(
   { key, cls, label, armedLabel, failText, remove }: RemoveSpec,
   now: number,
@@ -197,6 +206,7 @@ function removeButton(
   const armed = removeConfirm.armed(key, now);
   const button = make('button', `${cls}${armed ? ' confirm' : ''}`, armed ? armedLabel : label);
   button.addEventListener('click', async () => {
+    if (removing) return;
     if (!removeConfirm.press(key, performance.now())) {
       renderRomsScreen();
       clearTimeout(removeConfirmTimer);
@@ -207,10 +217,15 @@ function removeButton(
       return;
     }
     clearTimeout(removeConfirmTimer);
+    removing = true;
+    setStatus('REMOVING...');
+    renderRomsScreen();
     try {
       await remove();
     } catch (err) {
       setStatus(errorText(err, failText), 'err');
+    } finally {
+      removing = false;
     }
     syncPickerUi();
     renderRomsScreen();

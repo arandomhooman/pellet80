@@ -10,18 +10,20 @@ const assetsDir = path.join(root, 'android', 'app', 'src', 'main', 'assets');
 
 // What dist/ is built from. A dist/ older than any of these would put old web code into the app. The Android build
 // (android/app/build.gradle, checkWebApp) checks the same list against the copy this script makes.
-const WEB_INPUTS = ['src', 'index.html', 'vite.config.ts', 'package.json', 'assets/fonts'];
+const WEB_INPUTS = [
+  'src', 'index.html', 'vite.config.ts', 'tsconfig.json', 'package.json', 'package-lock.json', 'assets/fonts',
+];
 
-/** The most recently changed file among WEB_INPUTS, as [path relative to the repo, mtime in ms]. */
+/** The most recently changed file or folder among WEB_INPUTS, as [path relative to the repo, mtime in ms]. A folder
+ *  counts too: deleting or renaming a file changes its folder's time. */
 function newestInput() {
   let best = ['', 0];
   const visit = (p) => {
     if (!existsSync(p)) return;
     const st = statSync(p);
+    if (st.mtimeMs > best[1]) best = [path.relative(root, p), st.mtimeMs];
     if (st.isDirectory()) {
       for (const name of readdirSync(p)) visit(path.join(p, name));
-    } else if (st.mtimeMs > best[1]) {
-      best = [path.relative(root, p), st.mtimeMs];
     }
   };
   for (const input of WEB_INPUTS) visit(path.join(root, input));

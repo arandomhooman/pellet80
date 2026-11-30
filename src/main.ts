@@ -48,11 +48,14 @@ const PICKER_PATIENCE_MS = 2000;
 (async () => {
   window.__pellet80Booted = true;
   document.getElementById('wvFallback')?.remove();
-  const roms = loadStoredRoms(PICKER_PATIENCE_MS);
-  await atMost(document.fonts.load('8px "Press Start 2P"').catch(() => undefined), PICKER_PATIENCE_MS);
-  await roms;
-  showPicker();
-  syncUi();
-  resize();
-  document.body.classList.remove('booting');   // the picker now covers the controller
+  try {
+    const roms = loadStoredRoms(PICKER_PATIENCE_MS);
+    await atMost(document.fonts.load('8px "Press Start 2P"').catch(() => undefined), PICKER_PATIENCE_MS);
+    await roms;
+    showPicker();
+    syncUi();
+    resize();
+  } finally {
+    document.body.classList.remove('booting');   // the picker now covers the controller
+  }
 })();
