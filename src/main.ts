@@ -1,6 +1,8 @@
-// Pellet80: Pac-Man, Ms. Pac-Man and Pac-Man Plus as their original arcade ROMs on an emulated Z80 board
-// (src/board). The ROM handles its own power-on self-test, test mode, attract, coin and start logic, and DIP
-// switches. The app (src/app) wraps the cabinet around it: switches, display, WSG audio, saved games and high scores.
+// Pellet80: arcade games as their original ROMs on emulated boards: Pac-Man, Ms. Pac-Man and Pac-Man Plus on the
+// Pac-Man board (src/board), Super Pac-Man and Pac & Pal on the Super Pac-Man board (src/mappy). The program handles
+// its own power-on self-test, test mode, attract, coin and start logic, and DIP switches. The app (src/app) wraps the
+// cabinet around it through the Machine interface (src/machine.ts): switches, display, sound, saved games and high
+// scores.
 //
 // This file only starts things, in order: the frame loop gets its work, every listener is registered, then the
 // stored ROMs are loaded and the game picker shows.
@@ -8,7 +10,7 @@ import './style.css';
 import { syncUi } from './app/bar.ts';
 import { setFrameWork } from './app/clock.ts';
 import { wireAudioUnlock, wireBarButtons, wireKeyboard, wireSteering, wireTapGuard } from './app/controls.ts';
-import { presentBoard, stepBoard } from './app/frame.ts';
+import { presentBoard, stepBoard, stepHidden } from './app/frame.ts';
 import { resize } from './app/layout.ts';
 import { wireLifecycle } from './app/lifecycle.ts';
 import { showPicker, wirePicker } from './app/picker.ts';
@@ -21,7 +23,7 @@ if (import.meta.env.DEV) {
 }
 
 sound.setVolume(settings.volume / 100);
-setFrameWork({ step: stepBoard, present: presentBoard });
+setFrameWork({ step: stepBoard, hidden: stepHidden, present: presentBoard });
 
 // Listeners on the same target run in the order they are registered, and some of these share the window's keydown
 // and pointerup: the audio unlock comes first, the steering last. The tap guard listens in the capture phase, so it

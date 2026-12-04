@@ -21,8 +21,9 @@ canvas { display: block; image-rendering: pixelated; flex: none; }
 #crt { display: none; position: absolute; inset: 0; pointer-events: none; }
 body.crt #crt {
   display: block;
+  /* lines down the picture, like the CRT shader's (the cabinet's monitor sits on its side) */
   background: repeating-linear-gradient(
-    to bottom,
+    to right,
     rgba(0, 0, 0, 0) 0px,
     rgba(0, 0, 0, 0) 2px,
     rgba(0, 0, 0, 0.34) 2px,
@@ -31,6 +32,14 @@ body.crt #crt {
   box-shadow: inset 0 0 26px rgba(0, 0, 0, 0.55);
 }
 body.crt #screen { filter: contrast(1.06) brightness(1.06); }
+/* SCREEN EFFECT CRT: the WebGL canvas (src/app/crt.ts) over #screen, which keeps its place in the layout but is not
+   shown while the shader's picture is; never with the overlay or the filter above */
+#crtgl {
+  display: none; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+  image-rendering: auto;
+}
+body.crtgl #crtgl { display: block; }
+body.crtgl #screen { visibility: hidden; }
 /* One row that fits phones from 320 CSS px: buttons at least 48 px tall, with real gaps; font, padding and gaps shrink
    with the width. The two .gap spacers split it into three zones (left: TEST / SKIP, middle: QUIT or COIN 1P 2P,
    right: SET SOUND PAUSE), so the destructive buttons sit far from PAUSE / RESUME. src/ui.ts picks the buttons. */
@@ -79,6 +88,38 @@ body:not(.land)[data-pad="right"] #pad { justify-items: end; padding-right: 18px
 .btn[data-dir="0"] { grid-area: 1 / 2; } .btn[data-dir="1"] { grid-area: 2 / 1; }
 .btn[data-dir="2"] { grid-area: 3 / 2; } .btn[data-dir="3"] { grid-area: 2 / 3; }
 body.nopad .dpad { display: none; }
+/* The game's button (Machine.button), held while touched: round, in the D-pad's blue, named for what it does in the
+   game (SPEED, FIRE). It goes on the side away from the D-pad, for the other thumb; src/app/layout.ts picks its place
+   (body[data-fire]) and its size (--f). */
+.fire {
+  width: var(--f, 72px); height: var(--f, 72px); box-sizing: border-box; border-radius: 50%;
+  border: 3px solid #2121ff; background: #000; color: #dedeff;
+  display: grid; place-items: center; font-size: min(14px, calc(var(--f, 72px) * 0.13));
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.fire.on { background: #2121ff; color: #000; }
+.fire[hidden] { display: none; }
+/* in #pad: beside the D-pad (portrait, and the tablet's row under the maze), at the far side with PAD LEFT / RIGHT;
+   alone on the right with PAD HIDDEN */
+body.hasfire:not(.land) #pad, body.hasfire.land:not(.short)[data-pad="center"] #pad {
+  grid-auto-flow: column; justify-content: center; column-gap: 28px;
+}
+body.hasfire:not(.land)[data-pad="left"] #pad, body.hasfire:not(.land)[data-pad="right"] #pad {
+  justify-content: space-between; padding-left: 18px; padding-right: 18px;
+}
+body.hasfire:not(.land)[data-pad="right"] #pad .fire { order: -1; }
+body.hasfire:not(.land).nopad #pad { justify-content: end; padding-right: 24px; }
+body.hasfire.land.nopad #pad { justify-items: end; padding-right: 24px; }
+/* landscape with the D-pad on a side column: in the bar's column, between the bar and the screen edge (the bar moves
+   next to the maze), or under the bar where the column is too narrow for both */
+body.land[data-fire="beside"] > .fire { grid-row: 1; grid-column: 1; justify-self: start; margin-left: 16px; }
+body.land[data-fire="beside"]:not([data-pad="left"]) #bar { justify-self: end; }
+body.land[data-fire="beside"][data-pad="left"] > .fire { grid-column: 3; justify-self: end; margin: 0 16px 0 0; }
+body.land[data-fire="beside"][data-pad="left"] #bar { justify-self: start; }
+body.land[data-fire="below"] { grid-template-rows: minmax(0, 1fr) auto; }
+body.land[data-fire="below"] #stage, body.land[data-fire="below"] #pad { grid-row: 1 / 3; }
+body.land[data-fire="below"] > .fire { grid-row: 2; grid-column: 1; margin: 0 0 12px; }
+body.land[data-fire="below"][data-pad="left"] > .fire { grid-column: 3; }
 
 /* Landscape / tablet / handheld layout: full-height maze centered, controls on the sides.
    PAD = LEFT puts the D-pad on the left side (classic handheld feel) and buttons on the right. */
@@ -106,6 +147,9 @@ body.land #bar button {
   body.land #bar { gap: 6px; padding: 8px; }
   body.land #bar button { min-height: 36px; }
 }
+/* the game's button is under the bar, and the bar's buttons do not all fit above it (src/app/layout.ts fitPad) */
+body.land.tightbar #bar { gap: 4px; padding: 4px 8px; }
+body.land.tightbar #bar button { min-height: 32px; }
 body.land #pad {
   grid-area: 1 / 3;
   height: 100%; width: 100%; padding: 12px;
@@ -118,6 +162,7 @@ body.land:not(.short)[data-pad="center"] #bar { grid-area: 1 / 1 / 3 / 2; }
 body.land:not(.short)[data-pad="center"] #stage { grid-area: 1 / 2; margin-top: 6px; }
 body.land:not(.short)[data-pad="center"] #pad { grid-area: 2 / 2; width: 100%; height: 100%; padding: 6px 12px; }
 body.land.nopad #pad { display: none; }
+body.land.nopad.hasfire #pad { display: grid; }
 
 /* a short note over the maze (QUIT? / a new game over a saved one); taps go through it */
 #toast {
@@ -141,6 +186,7 @@ body.land.nopad #pad { display: none; }
 #dip h1, #roms h1 { font-size: 13px; color: #ffff00; margin: 0 0 14px; font-weight: normal; }
 #dip h2, #roms h2 { font-size: 11px; color: #ffff00; margin: 22px 0 12px; font-weight: normal; }
 #dip .row, #roms .row { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+#dip .row[hidden] { display: none; }
 /* the "?" follows its label; the value button sits at the right edge */
 #dip .label, #roms .label { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 #dip .ask { margin-right: auto; }
@@ -157,6 +203,9 @@ body.land.nopad #pad { display: none; }
 #dip .help, #roms .help { font-size: min(9px, 2.3vw); line-height: 1.8; color: #47b8ff; margin: -2px 0 14px; }
 #dip .help[hidden] { display: none; }
 #dip .note, #roms .note { font-size: min(9px, 2.3vw); line-height: 1.7; color: #ffb8de; margin: 20px 0 0; }
+/* SETTINGS over a paused game: the note under the title, and the rows that wait for the title screen */
+#dip .note.paused { margin: 0 0 4px; }
+#dip .row.locked .label { opacity: .5; }
 #dip .build {
   font-size: min(8px, 2.1vw); line-height: 1.7; color: #dedeff; opacity: .7; margin: 10px 0 0;
   overflow-wrap: anywhere;
@@ -165,15 +214,22 @@ body.land.nopad #pad { display: none; }
 #roms .rom-card { border: 2px solid #2121ff; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
 #roms .rom-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 #roms .rom-title { font-size: min(11px, 2.8vw); }
-#roms .rom-title.pac { color: #ffff00; }
-#roms .rom-title.ms { color: #ffb8de; }
-#roms .rom-title.plus { color: #39ff14; }
+/* a game's name in its picker colour: MANAGE ROMS' cards and the SETTINGS headings that name games */
+#roms .rom-title.pac, #dip .games .pac { color: #ffff00; }
+#roms .rom-title.ms, #dip .games .ms { color: #ffb8de; }
+#roms .rom-title.plus, #dip .games .plus { color: #39ff14; }
+#roms .rom-title.super, #dip .games .super { color: #00ffff; }
+#roms .rom-title.pal, #dip .games .pal { color: #c8a2ff; }
+/* a list of names wraps between names, never inside one */
+#dip h2.games { color: #dedeff; }
+#dip h2.games span { white-space: nowrap; }
 #roms .rom-state { font-size: min(9px, 2.2vw); color: #dedeff; opacity: .75; }
 #roms .rom-state.ok { color: #00ff00; opacity: 1; }
 #roms .rom-state.part { color: #ffb851; opacity: 1; }
 #roms .rom-miss {
   font-size: min(8px, 2.1vw); color: #47b8ff; line-height: 1.7; margin: 4px 0 0; overflow-wrap: anywhere;
 }
+#roms .rom-ver { font-size: min(8px, 2.1vw); color: #dedeff; line-height: 1.7; margin: 4px 0 0; }
 #roms .rom-actions { display: flex; gap: 8px; margin-top: 10px; }
 #roms .rom-actions button { min-height: 42px; flex: 1; }
 #roms .danger { border-color: #ff0000; color: #ff6b6b; }
@@ -211,6 +267,21 @@ body.land.nopad #pad { display: none; }
 }
 #picker #pickMs { color: #ffb8de; }
 #picker #pickPlus { color: #39ff14; }
+#picker #pickSuper { color: #00ffff; }
+#picker #pickPal { color: #c8a2ff; }
+/* five games on a short screen: tighter buttons; a landscape phone puts them side by side */
+@media (max-height: 760px) {
+  #picker .pick-inner { gap: 14px; }
+  #picker .pick-inner > button { min-height: 58px; padding: 8px 14px; gap: 6px; }
+}
+@media (max-height: 520px) and (min-aspect-ratio: 1/1) {
+  #picker .pick-inner {
+    flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 10px; max-width: 760px;
+  }
+  #pickHead, #byoTools { flex-basis: 100%; }
+  #byoTools { max-width: 520px; }
+  #picker .pick-inner > button { width: calc((100% - 20px) / 3); min-height: 54px; }
+}
 #picker .pick-inner > button[hidden] { display: none; }
 #picker .pick-inner > button.last { border-color: #ffff00; box-shadow: 0 0 10px #ffff00; }
 #picker .pick-inner > button.empty { border-style: dashed; opacity: .72; }
@@ -238,6 +309,8 @@ body.land.nopad #pad { display: none; }
 #byoStatus.ok { border-color: #00ff00; color: #00ff00; }
 #byoStatus.warn { border-color: #ffb851; color: #ffb851; }
 #byoStatus.err { border-color: #ffb8de; color: #ffb8de; }
+/* a file name in a status line: moved to the next line whole, broken only when longer than the line */
+#byoStatus .whole, #roms .rom-status .whole { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 #byoHelp {
   font-size: min(8.5px, 2.2vw); line-height: 1.8; color: #dedeff;
   border: 2px solid #2121ff; border-radius: 8px; padding: 12px; box-sizing: border-box;
@@ -254,3 +327,5 @@ body.land.nopad #pad { display: none; }
 #byoHelp .hl-pac { color: #ffff00; }
 #byoHelp .hl-ms { color: #ffb8de; }
 #byoHelp .hl-plus { color: #39ff14; }
+#byoHelp .hl-super { color: #00ffff; }
+#byoHelp .hl-pal { color: #c8a2ff; }

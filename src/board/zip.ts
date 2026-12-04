@@ -17,6 +17,7 @@ export interface UnzipResult {
 const MAX_ENTRIES = 4096;               // merged MAME parent sets (e.g. puckman.zip) can exceed 512 entries
 const MAX_ENTRY_BYTES = 1024 * 1024;    // cap individual entry output at 1 MB
 const MAX_TOTAL_BYTES = 16 * 1024 * 1024;   // cap total extracted output per ZIP at 16 MB
+const INFLATE_PIECE = 4096;             // compressed bytes handed to the inflater at a time
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -45,10 +46,17 @@ async function inflateRaw(compressed: Uint8Array, maxBytes: number): Promise<Uin
     throw new Error('Compressed ZIP requires Android System WebView 103+');
   }
   const writer = ds.writable.getWriter();
-  const copy = new Uint8Array(compressed.byteLength);
-  copy.set(compressed);
+  // The input goes in a piece at a time, each only once the reader below has taken what the last one inflated to.
+  // Handed over whole, a small entry made of a long run (300 KB that inflate to 300 MB) is inflated in full before
+  // the size check sees any of it; a piece can come to 4 MB at most (deflate's limit is about 1032 to 1).
+  const writeDone = (async () => {
+    for (let o = 0; o < compressed.byteLength; o += INFLATE_PIECE) {
+      await writer.ready;
+      await writer.write(compressed.slice(o, o + INFLATE_PIECE));
+    }
+    await writer.close();
+  })();
   // Attach rejection handler immediately so canceling/failing the reader never produces an unhandled rejection.
-  const writeDone = writer.write(copy).then(() => writer.close());
   writeDone.catch(() => undefined);
 
   const reader = ds.readable.getReader();
@@ -139,6 +147,9 @@ export async function unzipDetailed(
       if (compSize !== uncompSize) { corruptCount++; continue; }
       data = raw.slice();
     } else if (method === 8) {
+      // deflate cannot make an entry much larger than it was (an eighth at worst, with fixed codes): one whose
+      // compressed size is well over its stated size states a false size
+      if (compSize > uncompSize + (uncompSize >> 3) + 1024) { corruptCount++; continue; }
       try {
         data = await inflateRaw(raw, Math.min(MAX_ENTRY_BYTES, MAX_TOTAL_BYTES - totalExtracted));
       } catch (err) {

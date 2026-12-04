@@ -9,6 +9,7 @@ declare global {
     __pellet80Back?: () => boolean;
     /** The window lost focus (notification shade, call heads-up, overlay) or the headphones were unplugged. */
     __pellet80Blur?: () => void;
+    __pellet80Focus?: () => void;
     /** MainActivity's JavascriptInterface. */
     AndroidApp?: {
       setKeepScreenOn?: (on: boolean) => void;

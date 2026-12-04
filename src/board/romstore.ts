@@ -1,9 +1,7 @@
 // Persistent IndexedDB store for user-imported MAME ROM chips (BYO-ROM mode).
-// Stores the matched raw chips (about 67 KB for all three games) permanently on device.
-import {
-  ALL_GAMES, CHIP_SPECS, EXCLUSIVE_CHIPS, GAME_CHIPS, isGameReady,
-  type ChipId, type ChipPool, type GameKind,
-} from './romset.ts';
+// Stores the matched raw chips (about 160 KB for all five games) permanently on device.
+import { ALL_GAMES, type GameKind } from '../machine.ts';
+import { CHIP_SPECS, EXCLUSIVE_CHIPS, GAME_CHIPS, isGameReady, type ChipId, type ChipPool } from './romset.ts';
 import { crc32 } from './zip.ts';
 
 const DB_NAME = 'pellet80-roms';

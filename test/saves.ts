@@ -1,0 +1,111 @@
+// The saved games of src/app/saves.ts over a localStorage kept in a Map, with stand-in machines: each version of Super
+// Pac-Man keeps its own game, and RESET HIGH SCORE marks every save of the game. test/e2e/walk-mappy.mjs does the same
+// in the app. Run via `npm test`.
+import type { Machine } from '../src/machine.ts';
+
+declare const process: { exit(c: number): void };
+let fails = 0;
+const check = (ok: boolean, msg: string) => { if (!ok) { fails++; console.error('FAIL', msg); } };
+
+const ls = new Map<string, string>();
+/** A key the storage refuses to write (as when it is full), or null. */
+let refused: string | null = null;
+Object.assign(globalThis, {
+  localStorage: {
+    getItem: (k: string) => ls.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      if (k === refused) throw new Error('QuotaExceededError');
+      ls.set(k, String(v));
+    },
+    removeItem: (k: string) => { ls.delete(k); },
+  },
+});
+// the app's modules read the stored settings when they load: after the storage above
+const { SUPERPAC_PROGRAM_CRC } = await import('../src/mappy/romset.ts');
+const { session } = await import('../src/app/state.ts');
+const saves = await import('../src/app/saves.ts');
+
+const NAMCO = 'pellet80.superpac.resume', MIDWAY = 'pellet80.superpac.midway.resume';
+/** A board running Super Pac-Man's `version`, in play at level `level`; its snapshot says which it is. */
+const board = (version: 'namco' | 'midway', level = 1) => ({
+  kind: 'superpac', romCrc: SUPERPAC_PROGRAM_CRC[version], playing: true, booted: true, level,
+  snapshot: () => ({ kind: 'superpac', board: { version, level } }),
+}) as unknown as Machine;
+/** Power on `m`: its save is read afresh. */
+const run = (m: Machine) => { session.machine = m; saves.forgetSavedGame(); };
+const stored = (key: string) => JSON.parse(ls.get(key) ?? 'null') as { rom: number; level: number; noHigh?: true } | null;
+
+// each version saves under its own key, and neither start drops the other's
+run(board('namco', 3));
+saves.saveGame();
+run(board('midway', 5));
+check(saves.savedGame() === null, 'the Midway version is not offered the Namco game');
+saves.dropSave();   // 1P on the Midway title with no save of its own
+check(stored(NAMCO)?.level === 3, 'a Midway start leaves the Namco game');
+saves.saveGame();
+check(stored(MIDWAY)?.rom === SUPERPAC_PROGRAM_CRC.midway && stored(MIDWAY)?.level === 5, 'the Midway game under its key');
+check(stored(NAMCO)?.rom === SUPERPAC_PROGRAM_CRC.namco && stored(NAMCO)?.level === 3, 'the Namco game unchanged by it');
+run(board('namco'));
+check(saves.savedGame()?.level === 3, 'the Namco version continues its own game');
+run(board('midway'));
+check(saves.savedGame()?.level === 5, 'the Midway version continues its own game');
+
+// RESET HIGH SCORE marks both versions' games: the high score is one for the game
+saves.dropSavedHigh('superpac');
+check(stored(NAMCO)?.noHigh === true && stored(MIDWAY)?.noHigh === true, 'RESET HIGH SCORE marks both saves');
+check(saves.savedGame()?.noHigh === true, 'and the running version\'s, as read');
+saves.dropSave();
+check(stored(MIDWAY) === null && stored(NAMCO)?.level === 3, 'dropping the Midway game keeps the Namco one');
+
+// a save of the other version's program under a version's key (damaged storage) is offered to neither
+ls.clear();
+ls.set(NAMCO, JSON.stringify({ v: 1, rom: SUPERPAC_PROGRAM_CRC.midway, level: 7, snap: { kind: 'superpac', board: {} } }));
+run(board('namco'));
+check(saves.savedGame() === null, 'the Namco version is not offered a Midway game under its key');
+run(board('midway'));
+check(saves.savedGame() === null && stored(NAMCO)?.level === 7, 'nor the Midway version, and it is left where it is');
+
+// from TEST on until the board's next boot nothing is saved: the program is on its way into its self-test
+ls.clear();
+session.testSession = true;
+run(board('namco', 6));
+saves.saveGame();
+check(ls.size === 0, 'no save while TEST\'s session runs');
+session.testSession = false;
+saves.saveGame();
+check(stored(NAMCO)?.level === 6, 'saved again after it');
+
+// a save that storage refuses (full) is not the saved game: CONT continues what is stored, the earlier save or none
+refused = NAMCO;
+session.machine = board('namco', 8);
+saves.saveGame();
+check(saves.savedGame()?.level === 6, 'refused save: the earlier save is still the one CONT continues');
+ls.clear();
+saves.saveGame();
+check(saves.savedGame() === null, 'refused save with nothing stored: no saved game (QUIT says the game will be lost)');
+refused = null;
+
+// SAVE HIGH SCORE keeps what somebody scored, not the score the program starts with (Super Pac-Man's follows its
+// switches): stored, a 40,000 from LIVES 5 would stay on the row after the switches go back
+ls.clear();
+const HIGH = 'pellet80.superpac.high';
+const scoring = (high: number, defaultHigh: number) => ({ ...board('namco'), high, defaultHigh }) as unknown as Machine;
+run(scoring(40000, 40000));
+saves.saveHigh();
+check(!ls.has(HIGH), `the program's own starting high score is not stored (${ls.get(HIGH)})`);
+run(scoring(35000, 30000));
+saves.saveHigh();
+check(ls.get(HIGH) === '35000', `a scored high score is stored (${ls.get(HIGH)})`);
+run(scoring(30000, 30000));
+saves.saveHigh();
+check(ls.get(HIGH) === '35000', 'and stays when the board shows its starting score again');
+
+// the other games keep their one key
+ls.clear();
+session.machine = { ...board('namco'), kind: 'pacnpal', romCrc: 0x1234, snapshot: () => ({ kind: 'pacnpal', board: {} }) } as unknown as Machine;
+saves.forgetSavedGame();
+saves.saveGame();
+check([...ls.keys()].join() === 'pellet80.pacnpal.resume', `Pac & Pal saves under its key (${[...ls.keys()]})`);
+
+console.log(fails ? `${fails} failures` : 'SAVES OK');
+process.exit(fails ? 1 : 0);

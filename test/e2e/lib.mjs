@@ -76,20 +76,21 @@ class Cdp {
   }
 }
 
-export async function launchChrome(chromePath = DEFAULT_CHROME) {
+/** `extra`: more command-line flags (test/e2e/scaling.mjs: a real --force-device-scale-factor and its window size). */
+export async function launchChrome(chromePath = DEFAULT_CHROME, extra = []) {
   const dir = mkdtempSync(path.join(tmpdir(), 'pellet80-e2e-chrome-'));
   const proc = spawn(chromePath, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run',
     '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling',
     '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--hide-scrollbars',
-    '--disable-features=Translate,MediaRouter,OptimizationHints', '--window-size=1280,1000', 'about:blank',
+    '--disable-features=Translate,MediaRouter,OptimizationHints', '--window-size=1280,1000', ...extra, 'about:blank',
   ], { stdio: 'ignore' });
   const portFile = path.join(dir, 'DevToolsActivePort');
   for (let k = 0; k < 200 && !existsSync(portFile); k++) await sleep(50);
   if (!existsSync(portFile)) throw new Error('Chrome did not start (no DevToolsActivePort)');
   let lines = [];
   for (let k = 0; k < 50; k++) {
-    lines = readFileSync(portFile, 'utf8').trim().split(/\r?\n/);
+    try { lines = readFileSync(portFile, 'utf8').trim().split(/\r?\n/); } catch { /* still being written (EBUSY) */ }
     if (lines.length >= 2) break;
     await sleep(50);
   }
@@ -244,6 +245,13 @@ export class Page {
   /** Moves are rAF-aligned (held until the browser's next real frame): wait for one so they are delivered now. */
   flushInput() { return this.eval('new Promise((r) => __e2e.native.raf(() => r(1)))'); }
   async touchEnd() { await this.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
+  /** Several fingers at once ([{ x, y, id }]). touchStart and touchMove list every finger on the screen after the
+   *  event, and Chrome sends one pointer event per finger that went down or moved; touchEnd lists the fingers that
+   *  lift (touchEnd() lifts them all). */
+  async touches(type, points) {
+    await this.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+    if (type === 'touchMove') await this.flushInput();
+  }
   /** A finger swipe from (x, y) by (dx, dy) in `steps` moves. */
   async swipe(x, y, dx, dy, steps = 6) {
     await this.touchStart(x, y);

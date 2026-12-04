@@ -1,12 +1,21 @@
-// The emulated arcade cabinet: the board plus the switches the app drives (joystick, coin, start, TEST, rack
-// test, DIPs, cabinet) and the status the shell reads from RAM. DOM-free.
-import { createBoard, type Board, type BoardSnapshot } from './board.ts';
-import type { GameKind, RomViews } from './romset.ts';
-import { speedupKeyOf, type Settings } from '../settings.ts';
-import type { WsgRegs } from '../stream-audio.ts';
-import { scoreTiles } from '../score.ts';
+// The Pac-Man board as the app's Machine (src/machine.ts): the board plus the switches the app drives (joystick, coin,
+// start, TEST, rack test, DIPs, cabinet), the status read from RAM, the picture, the WSG registers, the game events
+// and saved states. It runs Pac-Man, Ms. Pac-Man and Pac-Man Plus. DOM-free apart from render().
+import type {
+  GameEvent, GameKind, Machine, MachineFeatures, MachineMaker, SoundFrame, SoundSetup,
+} from '../machine.ts';
+import type { Settings } from '../settings.ts';
+import { createBoard, FRAME_T, type Board, type BoardSnapshot } from './board.ts';
+import { PacEvents } from './events.ts';
+import { setGfxPack } from './gfx.ts';
+import { renderBoard, resetRenderCache } from './render.ts';
+import { buildGamePack, EXPECTED_VIEW_CRC, type GamePack, type PacGameKind } from './romset.ts';
+import { scoreTiles } from './score.ts';
 
-/** DSW1 as the board's switches would be set. */
+/** DSW1 as the board's switches would be set. The program reads DSW1 (coinage, lives, bonus, difficulty, ghost
+ *  names) and the cabinet bit (IN1 bit 7) once, in task 0x14 (0x26D0) of its start-up after a reset, so on the
+ *  SETTINGS screen they are the latched rows (settings.ts: LATCHED); its test screen (0x3174) reads them live. The
+ *  rack-test switch (IN0 bit 4) is read every frame (0x08CD). */
 export function dswOf(s: Settings): number {
   return ({ free: 0, '1c1c': 1, '1c2c': 2, '2c1c': 3 } as const)[s.coinage] |
     ({ 1: 0, 2: 1, 3: 2, 5: 3 } as const)[s.lives] << 2 |
@@ -33,21 +42,41 @@ const toBcd = (n: number): number[] => {
  *  (IN0 / IN1: 0 up, 1 left, 2 right, 3 down). */
 const DIR_BIT = [1, 2, 8, 4];
 const COIN_FRAMES = 3, COIN_GAP = 3, START_FRAMES = 3;
+/** Each game's SPEEDUP MOD setting. */
+const speedupKey = (kind: GameKind): 'speedupPac' | 'speedupMs' | 'speedupPlus' =>
+  kind === 'mspac' ? 'speedupMs' : kind === 'pacplus' ? 'speedupPlus' : 'speedupPac';
 export const MODE_ATTRACT = 1, MODE_COIN = 2, MODE_PLAY = 3;   // 0x4E00
 
-export class Machine {
+export class PacMachine implements Machine {
+  readonly kind: GameKind;
+  /** CRC-32 of the program image as the CPU sees it (Ms. Pac-Man: with its aux board's ROM). */
+  readonly romCrc: number;
+  /** One video frame in ms: 50,688 T at 3.072 MHz (60.606 Hz). */
+  readonly frameMs = (1000 * FRAME_T) / 3_072_000;
+  /** All three games have the ROM's test mode; none has a button besides the joystick, or a second version. */
+  readonly features: MachineFeatures = { testMode: true, button: false, versions: false };
+  /** The self-test is about 300 frames of one Z80, about 0.1 s on a laptop: a hidden run takes it in one call. */
+  readonly hiddenBatch = Infinity;
+  /** The WSG's waveforms, from sound PROM 82s126.1m. */
+  readonly soundSetup: SoundSetup;
   readonly board: Board;
   /** The joystick direction held (0 up, 1 left, 2 down, 3 right, as shown on screen; mirrored while flipped), or -1. */
   dir = -1;
-  /** The TEST (service) switch, IN1 bit 4. */
+  /** The board has no button besides the joystick: ignored. */
+  button = false;
+  /** The TEST (service) switch, IN1 bit 4. Turned on in attract or play, the program resets itself (0x01CC: jp 0)
+   *  and runs its self-test into test mode. */
   service = false;
   /** The rack-test switch held (IN0 bit 4); only honoured when settings.rackTest. */
   rack = false;
+  /** The SETTINGS screen's switches, read live: DSW1, the cabinet bit, rack test, SPEEDUP MOD. */
   settings: Settings;
   /** True from the first frame of attract mode after a reset until the next reset: RAM-derived status is valid. */
   booted = false;
   /** Set on the frame `booted` turns true (the shell injects the high score then). */
   justBooted = false;
+  /** The boot frame already shows the attract screen. */
+  get settled(): boolean { return this.booted; }
   frames = 0;
   /** Frames since `booted` turned true. */
   private sinceBoot = 0;
@@ -57,16 +86,26 @@ export class Machine {
   private startBit = 0x20;
   private held = 0;           // start switches held (IN1 0x20 / 0x40), test mode
   private heldMin = [0, 0];   // frames each held start lasts at least
+  /** The game events seen so far: a new machine has seen none. */
+  private readonly seen = new PacEvents();
 
-  constructor(settings: Settings, kind: GameKind, views: RomViews) {
+  /** Power on `pack`'s game. Its tiles and colours become the ones drawn, from an empty picture cache. */
+  constructor(settings: Settings, pack: GamePack) {
+    const kind = pack.kind;
+    this.kind = kind;
+    this.romCrc = pack.romCrc;
+    this.soundSetup = { kind: 'wsg', waves: pack.waves };
     this.settings = settings;
-    this.board = createBoard(kind, views);
-    this.board.setSpeedup(!!settings[speedupKeyOf(kind)]);
+    setGfxPack(pack.gfx);
+    resetRenderCache();
+    this.board = createBoard(kind, pack.views);
+    this.applySettings();
     this.board.powerOn();
   }
 
-  /** Apply the live per-game SPEEDUP MOD setting to the board's ROM views. */
-  syncSpeedup() { this.board.setSpeedup(!!this.settings[speedupKeyOf(this.board.kind)]); }
+  /** Apply the live per-game SPEEDUP MOD setting to the board's ROM views. The board's other switches are read every
+   *  frame. */
+  applySettings() { this.board.setSpeedup(!!this.settings[speedupKey(this.kind)]); }
 
   /** Power on. `hidden` runs the ROM's own self-test at full speed with nothing shown (QUIT uses it to go straight
    *  back to the title screen). */
@@ -181,7 +220,13 @@ export class Machine {
     return [bcd3(m, 0x4e80), bcd3(m, 0x4e84)];
   }
   get high(): number { return this.booted ? bcd3(this.board.mem, 0x4e88) : 0; }
+  /** The program starts with no high score. */
+  get defaultHigh(): number { return 0; }
   get flip(): boolean { return this.board.latch[3] === 1; }
+  /** RACK TEST fitted: the board has the switch only then. */
+  get rackFitted(): boolean { return this.settings.rackTest; }
+  /** The 1P / 2P start lamps, latch 0x5004 / 0x5005 as the program writes them. */
+  get lamps(): readonly [boolean, boolean] { return [this.board.latch[4] === 1, this.board.latch[5] === 1]; }
   /** Level state 0x4E04 in play: 3 = the maze is being played; 0x20-0x22 = an intermission. */
   get levelState(): number { return this.board.mem[0x4e04]; }
   /** Play proper: mode 3 with the maze running, not an intermission or the level-end and READY! steps. The death and
@@ -206,24 +251,36 @@ export class Machine {
     tiles.forEach((t, k) => { m[0x43f2 - k] = t; });
   }
 
-  /** This frame's WSG registers (all 19 writes land at lines 224-227, so the value at the edge is the frame's). */
-  wsg(): WsgRegs & { freq: number[]; vol: number[]; wave: number[] } {
+  /** Draw the picture from video, colour and sprite RAM, rotated while flipped; `paused` adds PAUSED. */
+  render(ctx: CanvasRenderingContext2D, paused: boolean) { renderBoard(ctx, this.board, paused); }
+
+  /** The game events of the frame just run, each once. Call once after each frame(). */
+  events(): readonly GameEvent[] { return this.seen.update(this.board.mem, this.inMaze); }
+
+  /** This frame's WSG registers (all 19 writes land at lines 224-227, so the value at the edge is the frame's), as
+   *  the worklet's tuple: the three voices' frequencies, volumes (0 while latch 1, sound enable, is clear) and
+   *  waveforms. */
+  soundFrame(): SoundFrame {
     const R = this.board.sound, on = this.board.latch[1];
     return {
-      freq: [
+      kind: 'wsg',
+      regs: [
         R[0x10] | (R[0x11] << 4) | (R[0x12] << 8) | (R[0x13] << 12) | (R[0x14] << 16),
         (R[0x16] << 4) | (R[0x17] << 8) | (R[0x18] << 12) | (R[0x19] << 16),
         (R[0x1b] << 4) | (R[0x1c] << 8) | (R[0x1d] << 12) | (R[0x1e] << 16),
+        on ? R[0x15] : 0, on ? R[0x1a] : 0, on ? R[0x1f] : 0,
+        R[0x05] & 7, R[0x0a] & 7, R[0x0f] & 7,
       ],
-      vol: on ? [R[0x15], R[0x1a], R[0x1f]] : [0, 0, 0],
-      wave: [R[0x05] & 7, R[0x0a] & 7, R[0x0f] & 7],
     };
   }
 
-  snapshot(): MachineSnapshot {
+  snapshot(): PacSnapshot {
     return { board: this.board.snapshot(), booted: this.booted, frames: this.frames };
   }
-  restore(s: MachineSnapshot) {
+  /** Put a snapshot back: the board checks its part in full first (a damaged one, or another game's, throws and
+   *  leaves the machine as it was). The game events under way in it count as seen. */
+  restore(snap: unknown) {
+    const s = snap as PacSnapshot | null;
     if (!s || typeof s !== 'object' || typeof s.booted !== 'boolean' ||
         !Number.isSafeInteger(s.frames) || s.frames < 0) {
       throw new Error('damaged snapshot');
@@ -239,11 +296,19 @@ export class Machine {
     this.dir = -1;
     this.held = 0;
     this.heldMin = [0, 0];
+    this.seen.sync(this.board.mem);
   }
 }
 
-export interface MachineSnapshot {
+export interface PacSnapshot {
   board: BoardSnapshot;
   booted: boolean;
   frames: number;
 }
+
+/** Making and recognising the Pac-Man board's machines (src/games.ts uses it for each of its games). */
+export const PAC_BOARD: MachineMaker = {
+  create: (kind, settings, pool) => new PacMachine(settings, buildGamePack(kind as PacGameKind, pool)),
+  isSnapshotOf: (kind, snap) => (snap as { board?: { kind?: unknown } } | null | undefined)?.board?.kind === kind,
+  expectedRomCrc: (kind) => EXPECTED_VIEW_CRC[kind as PacGameKind],
+};

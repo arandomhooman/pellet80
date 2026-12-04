@@ -1,11 +1,15 @@
 // ROM-free unit tests for ZIP unpacker (STORED + DEFLATE + corrupt resilience + merged >512-entry ZIPs),
 // CRC32, MAME PROM/tile/sprite hardware decoders, and chip-pool management. Zero copyrighted ROMs.
-import { crc32, unzip } from '../src/board/zip.ts';
+import { crc32, unzip, unzipDetailed } from '../src/board/zip.ts';
 import {
   applySpeedupPatch, decodePromPalette, decodeSprites5f, decodeTiles5e, decodeWaves1m,
-  decryptPacPlus, importRomBuffers, isGameReady, missingChips, CHIP_SPECS, type ChipPool,
+  decryptPacPlus, importRomBuffers, isGameReady, missingChips, neededChips, BASE_CHIPS, CHIP_SPECS, EXCLUSIVE_CHIPS,
+  UNSUPPORTED_CHIPS,
+  GAME_SETS, SUPERPAC_MIDWAY, SUPERPAC_NAMCO, SUPERPAC_SHARED, type ChipId, type ChipPool,
 } from '../src/board/romset.ts';
 import { removeGameRoms, clearAllRoms } from '../src/board/romstore.ts';
+import { ALL_GAMES, GAME_NAMES, type GameKind } from '../src/machine.ts';
+import { importStatus, type ImportResult } from '../src/romtext.ts';
 
 declare const process: { exit(c: number): void };
 let fails = 0;
@@ -87,6 +91,33 @@ async function makeZip(entries: { name: string; data: Uint8Array; compress?: boo
   return out;
 }
 
+/** `size` bytes, zero but for the last four, whose CRC-32 is `crc`: a stand-in for a chip known only by size and CRC.
+ *  The CRC is affine in the data bits, so the four bytes solve a 32 x 32 system over GF(2). */
+function forgeCrc(size: number, crc: number): Uint8Array {
+  const at = (x: number) => {
+    const d = new Uint8Array(size);
+    new DataView(d.buffer).setUint32(size - 4, x, true);
+    return d;
+  };
+  const base = crc32(at(0));
+  const rows = new Map<number, { v: number; x: number }>(); // by the highest bit of v
+  for (let i = 0; i < 32; i++) {
+    let v = (crc32(at((1 << i) >>> 0)) ^ base) >>> 0, x = (1 << i) >>> 0;
+    while (v) {
+      const r = rows.get(31 - Math.clz32(v));
+      if (!r) { rows.set(31 - Math.clz32(v), { v, x }); break; }
+      v = (v ^ r.v) >>> 0; x = (x ^ r.x) >>> 0;
+    }
+  }
+  let t = (crc ^ base) >>> 0, x = 0;
+  while (t) {
+    const r = rows.get(31 - Math.clz32(t));
+    if (!r) throw new Error('no four bytes give this CRC');
+    t = (t ^ r.v) >>> 0; x = (x ^ r.x) >>> 0;
+  }
+  return at(x);
+}
+
 // 1. CRC32 standard test vector ("123456789" -> 0xCBF43926)
 eq(crc32(new TextEncoder().encode('123456789')), 0xcbf43926, 'CRC32 IEEE standard vector');
 
@@ -124,6 +155,23 @@ eq(crc32(new TextEncoder().encode('123456789')), 0xcbf43926, 'CRC32 IEEE standar
   const filtered = await unzip(big, new Set([4096]));
   eq(filtered.length, 1, 'size-filtered >512-entry ZIP extracts matching entry');
   eq(crc32(filtered[0].data), crc32(b), 'size-filtered entry exact');
+
+  // An entry that inflates to far more than the directory says (a long run of zeros behind a stated 4,096 bytes, or
+  // behind a stated megabyte) is dropped, and its sibling still extracted. The stated size is patched in after the
+  // zip is made: bytes 24-27 of the entry's central directory header.
+  for (const [stated, real] of [[4096, 8 << 20], [1 << 20, 48 << 20]]) {
+    const bomb = await makeZip([
+      { name: 'bomb.bin', data: new Uint8Array(real), compress: true },
+      { name: 'good.bin', data: b, compress: true },
+    ]);
+    const bv = new DataView(bomb.buffer);
+    let cd = -1;
+    for (let i = 0; i + 4 <= bomb.length && cd < 0; i++) if (bv.getUint32(i, true) === 0x02014b50) cd = i;
+    bv.setUint32(cd + 24, stated, true);
+    const r = await unzipDetailed(bomb);
+    eq(r.entries.map((e) => e.name).join(), 'good.bin', `an entry of ${real >> 20} MB stated as ${stated} bytes is dropped, its sibling kept`);
+    eq(r.corruptCount, 1, `and counted as damaged (stated ${stated})`);
+  }
 }
 
 // 3. Hardware PROM & GFX decoders on synthetic resistor-weighted / bitplane inputs
@@ -170,8 +218,7 @@ eq(crc32(new TextEncoder().encode('123456789')), 0xcbf43926, 'CRC32 IEEE standar
 
   // Populate synthetic placeholders directly to test 3-game shared-chip bookkeeping
   for (const spec of CHIP_SPECS) pool[spec.id] = new Uint8Array(spec.size);
-  check(isGameReady('pacman', pool) && isGameReady('mspac', pool) && isGameReady('pacplus', pool),
-    'full pool -> all 3 games ready');
+  check(ALL_GAMES.every((k) => isGameReady(k, pool)), 'full pool -> all 5 games ready');
   await removeGameRoms('pacman', pool);
   check(!isGameReady('pacman', pool) && isGameReady('mspac', pool) && isGameReady('pacplus', pool),
     'removing pacman keeps mspac & pacplus ready');
@@ -179,7 +226,78 @@ eq(crc32(new TextEncoder().encode('123456789')), 0xcbf43926, 'CRC32 IEEE standar
   check(!isGameReady('mspac', pool) && isGameReady('pacplus', pool) && !!pool.prom1m && !pool['6e'],
     'removing mspac keeps pacplus & shared 82s126.1m');
   await removeGameRoms('pacplus', pool);
+  eq(CHIP_SPECS.filter((s) => !!pool[s.id]).length, 22,
+    'removing the last Pac-Man board game clears its shared chips and keeps the Super Pac-Man board\'s 22');
+  await removeGameRoms('pacnpal', pool);
+  check(!isGameReady('pacnpal', pool) && isGameReady('superpac', pool), 'removing Pac & Pal keeps Super Pac-Man');
+
+  // Super Pac-Man runs from the Namco program and character chips or the Midway ones, each with the shared chips
+  const put = (ids: readonly ChipId[]) => {
+    for (const id of ids) pool[id] = new Uint8Array(CHIP_SPECS.find((s) => s.id === id)!.size);
+  };
+  for (const id of ['spm1c', 'spm1b', 'spm3c'] as const) delete pool[id];
+  check(isGameReady('superpac', pool) && missingChips('superpac', pool).length === 0, 'the Namco set alone is complete');
+  for (const id of ['sp1c', 'sp1b', 'sp3c'] as const) delete pool[id];
+  eq(missingChips('superpac', pool).map((s) => s.id).join(), 'sp1c,sp1b,sp3c', 'with neither: the Namco chips are missing');
+  put(['spm1c', 'spm1b', 'spm3c']);
+  check(isGameReady('superpac', pool) && missingChips('superpac', pool).length === 0, 'the Midway set alone is complete');
+  delete pool.sp3m;
+  eq(missingChips('superpac', pool).map((s) => s.id).join(), 'sp3m', 'a shared chip missing: the closest set (Midway) needs it');
+  put(['sp1c', 'sp1b', 'sp3c', 'sp3m']);
+  for (const id of ['sp1k', 'sp3f', 'sp4c', 'sp4e', 'sp3l', 'sp3m'] as const) delete pool[id];
+  eq(neededChips('superpac', pool).join(), 'sp1c,sp1b,sp3c,sp1k,sp3f,sp4c,sp4e,sp3l,sp3m',
+    'both program sets, no shared chips: the Namco set comes first');
+  await removeGameRoms('superpac', pool);
   eq(CHIP_SPECS.filter((s) => !!pool[s.id]).length, 0, 'removing last game clears shared chips');
+  await clearAllRoms(pool);
+
+  // Pac & Pal's versions without a chip set here (pacnpal2, pacnchmp; their own chips by size and CRC). A zip holding
+  // any of their own chips is that version's, in every shape MAME sets come in: split (only its own chips) or
+  // non-merged (with the chips it shares with pacnpal, which are pacnpal's too). It is named, and none of its chips
+  // is taken, the shared ones neither: pacnpal.zip holds them all. A loose chip of theirs is named the same way. A
+  // merged pacnpal.zip holds its clones' chips besides the whole pacnpal set, and loads Pac & Pal.
+  {
+    const asFile = (name: string, size: number, crc: number) => ({ name, data: forgeCrc(size, crc) });
+    const own = (set: string) => UNSUPPORTED_CHIPS.filter((u) => u.set === set).map((u, i) => asFile(`${set.replace('.zip', '')}-${i}.bin`, u.size, u.crc));
+    const pal = (...labels: string[]) => labels.map((l) => CHIP_SPECS.find((s) => s.label === l)!).map((s) => asFile(s.label, s.size, s.crc));
+    const PP2_SHARED = pal('pap1-4.1k', 'pap1-6.3c', 'pap1-5.3f', 'pap1-6.4c', 'pap1-5.4e', 'pap1-4.3l', 'pap1-3.3m');
+    const CHMP_SHARED = pal('pap3-1.1b', 'pap1-4.1k', 'pap1-3.3m');
+    const PACNPAL = GAME_SETS.pacnpal[0].map((id) => CHIP_SPECS.find((s) => s.id === id)!).map((s) => asFile(s.label, s.size, s.crc));
+    const zip = async (name: string, entries: { name: string; data: Uint8Array }[]) => ({ name, data: await makeZip(entries) });
+    const NOT = (name: string) => `${name}: this Pac & Pal version is not supported, use pacnpal.zip`;
+    /** Import `files` onto `p`, and the status line it gives. */
+    const imp = async (p: ChipPool, files: { name: string; data: Uint8Array }[]) => {
+      const before = { ...p };
+      const rep = await importRomBuffers(p, files);
+      const line = importStatus({
+        before, after: p, added: new Set(rep.addedChips), matched: rep.matchedChips.length, errors: rep.errors,
+        unmatchedFiles: rep.unmatchedFiles, saveError: null,
+      });
+      return { rep, line: `${line.tone}: ${line.text}` };
+    };
+    const shapes: [string, { name: string; data: Uint8Array }][] = [
+      ['split pacnpal2.zip', await zip('pacnpal2.zip', own('pacnpal2.zip'))],
+      ['non-merged pacnpal2.zip (7 chips shared with pacnpal)', await zip('pacnpal2.zip', [...PP2_SHARED, ...own('pacnpal2.zip')])],
+      ['split pacnchmp.zip', await zip('pacnchmp.zip', own('pacnchmp.zip'))],
+      ['non-merged pacnchmp.zip (3 chips shared with pacnpal)', await zip('pacnchmp.zip', [...CHMP_SHARED, ...own('pacnchmp.zip')])],
+    ];
+    for (const [what, file] of shapes) {
+      const p: ChipPool = {};
+      const { rep, line } = await imp(p, [file]);
+      eq(rep.addedChips.length, 0, `${what}: no chip taken`);
+      eq(line, `err: ${NOT(file.name).toUpperCase()}`, `${what}: named`);
+      const full: ChipPool = {};
+      await importRomBuffers(full, [await zip('pacnpal.zip', PACNPAL)]);
+      eq((await imp(full, [file])).line, `err: ${NOT(file.name).toUpperCase()}`, `${what}, Pac & Pal loaded: named, not ROMS ALREADY LOADED`);
+    }
+    const both = await imp({}, [await zip('pacnpal.zip', PACNPAL), shapes[1][1]]);
+    eq(both.line, `ok: LOADED PAC & PAL! TAP TO PLAY · ${NOT('pacnpal2.zip').toUpperCase()}`, 'pacnpal.zip and a non-merged pacnpal2.zip together: Pac & Pal, and the other named');
+    const merged = await imp({}, [await zip('pacnpal.zip', [...PACNPAL, ...own('pacnpal2.zip'), ...own('pacnchmp.zip')])]);
+    eq(`${merged.rep.addedChips.length} ${merged.rep.errors.join('|')}`, '10 ', 'a merged pacnpal.zip: its 10 pacnpal chips, no complaint');
+    check(merged.line.startsWith('ok: LOADED PAC & PAL!'), `a merged pacnpal.zip loads Pac & Pal (${merged.line})`);
+    const loose = await imp({}, [own('pacnchmp.zip')[0], ...PP2_SHARED.slice(0, 1)]);
+    eq(`${loose.rep.addedChips.length} ${loose.rep.errors.join('|')}`, `1 ${NOT('pacnchmp-0.bin')}`, 'loose files: an unsupported version\'s chip is named, a pacnpal chip taken');
+  }
   await clearAllRoms(pool);
 
   // 5. Synthetic applySpeedupPatch & decryptPacPlus bijectivity
@@ -226,6 +344,102 @@ eq(crc32(new TextEncoder().encode('123456789')), 0xcbf43926, 'CRC32 IEEE standar
   eq(badRep.addedChips.length, 0, 'invalid files add 0 chips');
   eq(badRep.errors.length, 1, 'corrupt zip reported in errors');
   eq(badRep.unmatchedFiles.join(','), 'not_a_rom.bin', 'non-ROM reported in unmatchedFiles');
+}
+
+// 6. The status line after an import (src/romtext.ts): what the import completed, else what it still lacks
+{
+  const ids = (...groups: (readonly ChipId[])[]): ChipId[] => [...new Set(groups.flat())];
+  const poolOf = (chips: readonly ChipId[]): ChipPool => Object.fromEntries(chips.map((id) => [id, new Uint8Array(1)]));
+  /** The status after importing `zip` (its chips) onto a pool holding `held`. */
+  const after = (held: readonly ChipId[], zip: readonly ChipId[], more: Partial<ImportResult> = {}) => {
+    const before = poolOf(held), now = poolOf(ids(held, zip));
+    const added = new Set(zip.filter((id) => !before[id]));
+    return importStatus({
+      before, after: now, added, matched: zip.length, errors: [], unmatchedFiles: [], saveError: null, ...more,
+    });
+  };
+  const eqLine = (a: { text: string; tone: string }, b: { text: string; tone: string }, msg: string) =>
+    eq(`${a.tone}: ${a.text}`, `${b.tone}: ${b.text}`, msg);
+  const PROMS = ['prom7f', 'prom4a', 'prom1m'] as const;
+  const PACMAN = ids(BASE_CHIPS, ['pac5e', 'pac5f']);
+  const MSPAC = ids(BASE_CHIPS, EXCLUSIVE_CHIPS.mspac);
+  const PLUS = GAME_SETS.pacplus[0];
+  const NAMCO = ids(SUPERPAC_NAMCO, SUPERPAC_SHARED);            // superpac.zip
+  const MIDWAY_OWN = SUPERPAC_MIDWAY;                              // superpacm.zip, merged: only its own chips
+  const MIDWAY_FULL = ids(SUPERPAC_MIDWAY, SUPERPAC_SHARED);      // a superpacm.zip with the shared chips in it
+  const PAL = GAME_SETS.pacnpal[0];
+
+  // the hints the old games' e2e walk reads, unchanged
+  eq(after([], PLUS.filter((id) => id !== 'prom1m')).text,
+    'SAVED 8 CHIPS · NEED SOUND PROM FROM pacman.zip / puckman.zip (82s126.1m)', 'Pac-Man Plus without its sound PROM');
+  eq(after([], PACMAN.filter((id) => !(PROMS as readonly ChipId[]).includes(id))).text,
+    'SAVED 6 CHIPS · NEED PROMS FROM puckman.zip (82s123.7f, 82s126.4a, 82s126.1m)', 'Pac-Man without its PROMs');
+  eq(after([], EXCLUSIVE_CHIPS.mspac).text, 'SAVED 5 CHIPS · ALSO IMPORT pacman.zip FOR BASE ROMS', 'Ms. Pac-Man\'s own chips');
+  eq(after([], ['6e']).text, 'SAVED 1 CHIPS · PAC-MAN MISSING: pacman.6f, pacman.6h, pacman.6j, 82s123.7f, ...',
+    'one Pac-Man chip');
+  eq(after([], MIDWAY_OWN).text, 'SAVED 3 CHIPS · ALSO IMPORT superpac.zip FOR BASE ROMS', 'superpacm.zip alone');
+  // a base zip that lacks a chip is not told to import itself: the line names the chip
+  {
+    const shared = SUPERPAC_SHARED[SUPERPAC_SHARED.length - 1];
+    const t = after([], NAMCO.filter((id) => id !== shared)).text;
+    eq(!t.includes('ALSO IMPORT') && t.includes('SUPER PAC-MAN MISSING: '), true, `superpac.zip lacking a shared chip (${t})`);
+    const base = BASE_CHIPS[0];
+    const u = after(EXCLUSIVE_CHIPS.mspac, PACMAN.filter((id) => id !== base)).text;
+    eq(!u.includes('ALSO IMPORT') && u.includes(' MISSING: '), true, `pacman.zip lacking a base chip, Ms. Pac-Man's own held (${u})`);
+  }
+  eq(after(MSPAC.filter((id) => !BASE_CHIPS.includes(id)), PACMAN).text, 'LOADED PAC-MAN AND MS. PAC-MAN! TAP TO PLAY',
+    'pacman.zip completes Pac-Man and Ms. Pac-Man');
+  eq(after([], ids(NAMCO, PAL)).text, 'LOADED SUPER PAC-MAN AND PAC & PAL! TAP TO PLAY', 'both new games at once');
+
+  // the second Super Pac-Man version, both orders, with the Pac-Man board's games absent or complete
+  for (const [state, held] of [['clean', []], ['Pac-Man complete', PACMAN]] as const) {
+    eqLine(after([...held, ...NAMCO], MIDWAY_OWN), { text: 'LOADED SUPER PAC-MAN (MIDWAY)! PICK THE VERSION IN SETTINGS', tone: 'ok' },
+      `${state}: superpacm.zip after superpac.zip`);
+    eqLine(after([...held, ...MIDWAY_FULL], NAMCO), { text: 'LOADED SUPER PAC-MAN (NAMCO)! PICK THE VERSION IN SETTINGS', tone: 'ok' },
+      `${state}: superpac.zip after a whole Midway set`);
+    eq(after([...held, ...MIDWAY_OWN], NAMCO).text, 'LOADED SUPER PAC-MAN (BOTH VERSIONS)! TAP TO PLAY · PICK THE VERSION IN SETTINGS',
+      `${state}: superpac.zip after superpacm.zip alone`);
+    eq(after([...held, ...NAMCO], ['spm1c']).text, 'SAVED 1 CHIPS · SUPER PAC-MAN (MIDWAY) MISSING: spc-1.1b, spv-1.3c',
+      `${state}: part of the Midway set after superpac.zip`);
+  }
+  eq(after([], ids(NAMCO, MIDWAY_OWN, PAL)).text,
+    'LOADED SUPER PAC-MAN (BOTH VERSIONS) AND PAC & PAL! TAP TO PLAY · PICK THE VERSION IN SETTINGS', 'all three new zips at once');
+  eqLine(after([...NAMCO, ...MIDWAY_OWN], MIDWAY_OWN), { text: 'ROMS ALREADY LOADED', tone: 'ok' }, 'nothing new');
+  eqLine(after([...NAMCO], MIDWAY_OWN, { saveError: 'quota' }),
+    { text: 'LOADED SUPER PAC-MAN (MIDWAY)! PICK THE VERSION IN SETTINGS · COULD NOT SAVE TO DEVICE (quota)', tone: 'warn' },
+    'a version that could not be saved');
+
+  // every pool of whole zips, then each zip and each single chip imported onto it: the line names only games the
+  // import added chips to, never an empty chip list, and says LOADED exactly when it completed a chip set
+  const ZIPS: (readonly ChipId[])[] = [PACMAN, MSPAC, PLUS, NAMCO, MIDWAY_OWN, MIDWAY_FULL, PAL, [...PROMS]];
+  const NAMES = Object.entries(GAME_NAMES).sort((a, b) => b[1].length - a[1].length);
+  const named = (text: string): GameKind[] => {
+    const found: GameKind[] = [];
+    for (const [k, name] of NAMES) {
+      if (text.includes(name)) found.push(k as GameKind);
+      text = text.split(name).join('#');
+    }
+    return found;
+  };
+  let cases = 0;
+  for (let mask = 0; mask < 1 << ZIPS.length; mask++) {
+    const held = ids(...ZIPS.filter((_, i) => mask & (1 << i)));
+    for (const zip of [...ZIPS, ...CHIP_SPECS.map((s) => [s.id])]) {
+      const added = zip.filter((id) => !held.includes(id));
+      if (!added.length) continue;
+      cases++;
+      const { text, tone } = after(held, zip);
+      const where = `held [${held}] + [${zip}]: ${text}`;
+      check(!/\(\)|MISSING: ($|,| ·)/.test(text), `no empty chip list: ${where}`);
+      check(named(text).every((k) => GAME_SETS[k].flat().some((id) => added.includes(id))),
+        `names only games the import added chips to: ${where}`);
+      const completed = ALL_GAMES.some((k) => GAME_SETS[k].some((s) =>
+        s.every((id) => held.includes(id) || zip.includes(id)) && !s.every((id) => held.includes(id))));
+      check(text.startsWith('LOADED ') === completed && (tone === 'ok') === completed, `LOADED when a set completed: ${where}`);
+      check(completed || /^SAVED \d+ CHIPS · \S/.test(text), `a hint when nothing completed: ${where}`);
+    }
+  }
+  check(cases > 3000, `the sweep covers the pools (${cases} cases)`);
 }
 
 if (fails) { console.error(`romset: ${fails} failure(s)`); process.exit(1); }

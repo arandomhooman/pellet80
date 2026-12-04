@@ -1,0 +1,6 @@
+- New board: Super Pac-Man (Namco and Midway versions) and Pac & Pal, with a SPEED / FIRE button.
+- SCREEN EFFECT: scanlines or a CRT shader. SCALING: fit the screen or whole-number pixels.
+- HAPTICS has three strengths and buzzes when the phone's touch feedback is off.
+- SETTINGS opens from a paused game.
+- Sound is 30% quieter.
+- Fixed: a tap on CONT could mute the sound, and the controls flashed at launch.

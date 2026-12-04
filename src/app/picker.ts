@@ -1,35 +1,32 @@
 // The game picker, shown at start and by GAME / Back on a title screen, and powering on the board of the game picked.
 import wsgWorkletUrl from '../wsg-worklet.ts?worker&url';
-import { setGfxPack } from '../board/gfx.ts';
-import { Machine } from '../board/machine.ts';
-import { resetRenderCache } from '../board/render.ts';
 import {
-  BASE_CHIPS, CHIP_SPECS, EXCLUSIVE_CHIPS, GAME_CHIPS, PROM_CHIPS,
-  buildGamePack, hasAnyGameChips, isGameReady, missingChips,
-  type GameKind, type GamePack,
+  BASE_CHIPS, CHIP_SPECS, EXCLUSIVE_CHIPS, GAME_CHIPS, PROM_CHIPS, SUPERPAC_MIDWAY, SUPERPAC_SHARED,
+  hasAnyGameChips, isGameReady, missingChips, neededChips,
 } from '../board/romset.ts';
+import { createMachine } from '../games.ts';
+import { ALL_GAMES, GAME_NAMES, type GameKind } from '../machine.ts';
 import { forgetShownStatus, showToast, syncUi } from './bar.ts';
 import { onBoot } from './cabinet.ts';
 import { ensureLoop, restartClock } from './clock.ts';
 import { byoHelpBtn, byoHelpEl, manageBtn, pickerEl, romInput } from './dom.ts';
-import { resize, updateGestureExclusion } from './layout.ts';
+import { applyButtonFeature, resize, updateGestureExclusion } from './layout.ts';
 import { forgetSavedGame, saveHigh, savedLevelFor } from './saves.ts';
-import { chipPool, haptics, quitConfirm, session, settings, sound, startConfirm } from './state.ts';
+import { chipPool, quitConfirm, releaseHeld, session, settings, sound, startConfirm } from './state.ts';
 import { store } from './storage.ts';
 
-export const gameLabel = (kind: GameKind): string =>
-  kind === 'mspac' ? 'MS. PAC-MAN' : kind === 'pacplus' ? 'PAC-MAN PLUS' : 'PAC-MAN';
+/** Each game's name, as the status line and MANAGE ROMS show it. */
+export const gameLabel = (kind: GameKind): string => GAME_NAMES[kind];
+/** The class that gives a game's name its picker colour (src/style.css), in MANAGE ROMS and the SETTINGS headings. */
+const GAME_CLASS: Record<GameKind, string> = {
+  pacman: 'pac', mspac: 'ms', pacplus: 'plus', superpac: 'super', pacnpal: 'pal',
+};
+export const gameClass = (kind: GameKind): string => GAME_CLASS[kind];
 
 /** A stored or data-game id as a game; anything unknown is Pac-Man. */
-const parseGameKind = (raw: string | null | undefined): GameKind =>
-  raw === 'mspac' ? 'mspac' : raw === 'pacplus' ? 'pacplus' : 'pacman';
+const parseGameKind = (raw: string | null | undefined): GameKind => ALL_GAMES.find((k) => k === raw) ?? 'pacman';
 
 const gameButtons = () => pickerEl.querySelectorAll<HTMLButtonElement>('button[data-game]');
-
-/** Everything the board needs to run `kind`, or null while some of its chips are missing. */
-function getGamePack(kind: GameKind): GamePack | null {
-  return isGameReady(kind, chipPool) ? buildGamePack(kind, chipPool) : null;
-}
 
 /** The `?` next to IMPORT: which ROM zips the games need. */
 export function setByoHelp(open: boolean) {
@@ -39,15 +36,21 @@ export function setByoHelp(open: boolean) {
 }
 
 /** What a partly imported game still needs, as the tag on its button (accurate for split pacman.zip / puckman.zip /
- *  mspacman.zip / pacplus.zip sets). */
+ *  mspacman.zip / pacplus.zip sets, and for superpacm.zip, whose program needs superpac.zip's other chips). The count
+ *  is of the chip set closest to complete. */
 function partialBadge(kind: GameKind): string {
   const missing = missingChips(kind, chipPool);
-  if (missing.every((m) => PROM_CHIPS.includes(m.id))) {
-    return kind === 'pacplus' ? 'NEED 82s126.1m' : 'NEED puckman.zip';
+  if (kind === 'superpac') {
+    const midway = SUPERPAC_MIDWAY.every((c) => !!chipPool[c]);
+    if (midway && missing.every((m) => SUPERPAC_SHARED.includes(m.id))) return 'NEED superpac.zip';
+  } else if (kind !== 'pacnpal') {
+    if (missing.every((m) => PROM_CHIPS.includes(m.id))) {
+      return kind === 'pacplus' ? 'NEED 82s126.1m' : 'NEED puckman.zip';
+    }
+    const hasOwnChips = EXCLUSIVE_CHIPS.mspac.every((c) => !!chipPool[c]);
+    if (kind === 'mspac' && hasOwnChips && missing.every((m) => BASE_CHIPS.includes(m.id))) return 'NEED pacman.zip';
   }
-  const hasOwnChips = EXCLUSIVE_CHIPS.mspac.every((c) => !!chipPool[c]);
-  if (kind === 'mspac' && hasOwnChips && missing.every((m) => BASE_CHIPS.includes(m.id))) return 'NEED pacman.zip';
-  const need = GAME_CHIPS[kind];
+  const need = neededChips(kind, chipPool);
   return `INCOMPLETE (${need.length - missing.length}/${need.length})`;
 }
 
@@ -90,8 +93,7 @@ export function showPicker() {
 /** Power on the picked game's board, at its title screen (a saved game waits on CONT). A game whose ROMs are not
  *  all imported yet opens the file chooser instead. */
 function choose(kind: GameKind) {
-  const pack = getGamePack(kind);
-  if (!pack) {
+  if (!isGameReady(kind, chipPool)) {
     romInput.click();
     return;
   }
@@ -105,23 +107,22 @@ function choose(kind: GameKind) {
   session.testSession = false;
   session.paused = false;
   session.rackFrames = 0;
-  haptics.reset();
-  session.padDir = -1;
+  releaseHeld();
   session.dirPulse = 0;
+  session.hiddenLeft = 0;
   quitConfirm.disarm();
   startConfirm.disarm();
   showToast(null);
 
-  session.romCrc = pack.romCrc;
-  setGfxPack(pack.gfx);
-  resetRenderCache();
-  session.machine = new Machine(settings, kind, pack.views);
+  const m = createMachine(kind, settings, chipPool);
+  session.machine = m;
+  applyButtonFeature();
   forgetSavedGame();
-  sound.setWaves(pack.waves);
+  sound.setup(m.soundSetup);
   sound.openStream(wsgWorkletUrl);
   sound.flushStream();
   session.streamReset = false;
-  session.machine.powerOn(false);   // run the ROM's own power-on self-test (a tap skips it)
+  m.powerOn(false);   // run the ROM's own power-on self-test (a tap skips it)
   onBoot();
 
   forgetShownStatus();

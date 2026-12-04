@@ -1,11 +1,23 @@
 // Settings: the arcade's DIP and cabinet switches plus the app's own options, persisted in localStorage. The rows of
 // the SETTINGS screen (labels, sections, help texts) are data here; src/app/settings-screen.ts builds the screen from
 // them. DOM-free apart from loadSettings / saveSettings (test/ui.ts checks the rest).
-import type { GameKind } from './board/romset.ts';
+import { ALL_GAMES, type GameKind, type Machine, type MachineFeatures } from './machine.ts';
 
 export type Coinage = 'free' | '1c1c' | '1c2c' | '2c1c';
 export type PadMode = 'center' | 'left' | 'right' | 'hidden';
 export type HapticLevel = 'off' | 'light' | 'normal' | 'strong';
+/** SCREEN EFFECT: the picture as drawn (OFF), with the scanline overlay (SCANLINES), or through the WebGL CRT shader
+ *  (CRT, src/app/crt.ts). */
+export type CrtMode = 'off' | 'scanlines' | 'crt';
+/** SCALING: as big as fits (FIT), or each game pixel an exact block of whole device pixels (WHOLE NUMBER). */
+export type Scaling = 'fit' | 'whole';
+/** Coin A on the Super Pac-Man board: what one coin (or two, or three) buys. The board has no free play. */
+export type MappyCoinage = '1c1c' | '1c2c' | '1c3c' | '1c6c' | '1c7c' | '2c1c' | '2c3c' | '3c1c';
+/** A bonus life DIP setting of the Super Pac-Man board: the switches' value, 0-7. What each one means depends on the
+ *  LIVES switches (BONUS_LABELS). */
+export type BonusCode = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+/** Super Pac-Man's difficulty rank, 0-15 (RANK 0 to RANK F, as its service screen shows it). */
+export type SpRank = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15;
 export interface Settings {
   coinage: Coinage;               // coins needed per credit (free play = no coins)
   lives: 1 | 2 | 3 | 5;           // lives per game
@@ -14,27 +26,38 @@ export interface Settings {
   speedupPac: boolean;            // SPEEDUP MOD for Pac-Man (ORIGINAL / FAST)
   speedupMs: boolean;             // SPEEDUP MOD for Ms. Pac-Man (ORIGINAL / FAST)
   speedupPlus: boolean;           // SPEEDUP MOD for Pac-Man Plus (ORIGINAL / FAST)
-  altNames: boolean;              // DSW1 bit 7 "ghost names": the alternate attract-mode strings
-  cocktail: boolean;              // IN1 bit 7 "cabinet" (2P ORIENTATION): cocktail table, the screen flips for player 2
-  rackTest: boolean;              // IN0 bit 4 "rack test": the skip-level cheat switch is fitted
+  altNames: boolean;              // GHOST NAMES: the alternate attract-mode strings
+  cocktail: boolean;              // 2P ORIENTATION (the cabinet switch): cocktail table, the screen flips for player 2
+  rackTest: boolean;              // RACK TEST: the skip-level cheat switch is fitted
+  spVersion: 'namco' | 'midway';  // Super Pac-Man VERSION: which program runs when both are imported
+  spCoinage: MappyCoinage;        // Super Pac-Man COINAGE (coin A)
+  spLives: 1 | 2 | 3 | 5;         // Super Pac-Man LIVES
+  spBonus: BonusCode;             // Super Pac-Man BONUS LIFE switches
+  spRank: SpRank;                 // Super Pac-Man DIFFICULTY rank
+  spDemo: boolean;                // Super Pac-Man DEMO SOUNDS
+  ppCoinage: MappyCoinage;        // Pac & Pal COINAGE (coin A)
+  ppLives: 1 | 2 | 3 | 5;         // Pac & Pal LIVES
+  ppBonus: BonusCode;             // Pac & Pal BONUS LIFE switches
+  ppRank: 'a' | 'b' | 'c' | 'd';  // Pac & Pal DIFFICULTY rank (RANK A to RANK D)
   saveHigh: boolean;              // SAVE HIGH SCORE: kept across app starts and resets (the board's RAM forgets it)
   resume: boolean;                // RESUME LEVEL: save the game in progress when the app is paused or closed
   showTest: boolean;              // TEST BUTTONS: the bar's TEST (service switch) button on start screens and paused
   volume: 25 | 50 | 75 | 100;     // VOLUME, percent of full
   haptics: HapticLevel;           // HAPTICS: how hard the buzzes on game events are (src/haptics.ts), or OFF
-  crt: boolean;                   // CRT SCANLINES: subtle horizontal arcade monitor scanlines over the screen
+  crt: CrtMode;                   // SCREEN EFFECT: OFF, SCANLINES (the overlay) or CRT (the shader); a boolean before
+  scaling: Scaling;               // SCALING: FIT, or WHOLE NUMBER (every game pixel k x k device pixels)
   pad: PadMode;                   // PAD: on-screen arrow buttons alignment (CENTER / LEFT / RIGHT / HIDDEN)
   swipe: 20 | 14 | 10 | 7;        // SWIPE SENSITIVITY: how far (CSS px) a finger moves before it counts as a swipe
 }
-export type SpeedupKey = 'speedupPac' | 'speedupMs' | 'speedupPlus';
-export const speedupKeyOf = (kind: GameKind): SpeedupKey =>
-  kind === 'mspac' ? 'speedupMs' : kind === 'pacplus' ? 'speedupPlus' : 'speedupPac';
 
 export const DEFAULT_SETTINGS: Settings = {
   coinage: '1c1c', lives: 3, bonus: 10000, hard: false, speedupPac: false, speedupMs: false, speedupPlus: false,
   altNames: false, cocktail: false, rackTest: false,
+  // the Super Pac-Man board's DIP switches as MAME sets them by default (its SPEC section 6)
+  spVersion: 'namco', spCoinage: '1c1c', spLives: 3, spBonus: 7, spRank: 0, spDemo: true,
+  ppCoinage: '1c1c', ppLives: 3, ppBonus: 6, ppRank: 'a',
   saveHigh: true, resume: true,   // app options, ON by default (the user's choice; a board keeps neither)
-  showTest: false, volume: 100, haptics: 'light', crt: false, pad: 'center', swipe: 14,
+  showTest: false, volume: 100, haptics: 'light', crt: 'off', scaling: 'fit', pad: 'center', swipe: 14,
 };
 
 /** Every value of each setting, in the order a tap on its value button steps through them (wrapping round). */
@@ -49,12 +72,23 @@ export const OPTIONS = {
   altNames: [false, true],
   cocktail: [false, true],
   rackTest: [false, true],
+  spVersion: ['namco', 'midway'] as Settings['spVersion'][],
+  spCoinage: ['1c1c', '1c2c', '1c3c', '1c6c', '1c7c', '2c1c', '2c3c', '3c1c'] as MappyCoinage[],
+  spLives: [1, 2, 3, 5] as Settings['spLives'][],
+  spBonus: [0, 1, 2, 3, 4, 5, 6, 7] as BonusCode[],
+  spRank: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] as SpRank[],
+  spDemo: [true, false],
+  ppCoinage: ['1c1c', '1c2c', '1c3c', '1c6c', '1c7c', '2c1c', '2c3c', '3c1c'] as MappyCoinage[],
+  ppLives: [1, 2, 3, 5] as Settings['ppLives'][],
+  ppBonus: [0, 1, 2, 3, 4, 5, 6, 7] as BonusCode[],
+  ppRank: ['a', 'b', 'c', 'd'] as Settings['ppRank'][],
   saveHigh: [true, false],
   resume: [true, false],
   showTest: [false, true],
   volume: [100, 75, 50, 25] as Settings['volume'][],
   haptics: ['off', 'light', 'normal', 'strong'] as HapticLevel[],
-  crt: [false, true],
+  crt: ['off', 'scanlines', 'crt'] as CrtMode[],
+  scaling: ['fit', 'whole'] as Scaling[],
   pad: ['center', 'left', 'right', 'hidden'] as PadMode[],
   swipe: [20, 14, 10, 7] as Settings['swipe'][],
 } satisfies { [K in keyof Settings]: Settings[K][] };
@@ -64,95 +98,199 @@ export const LABELS = {
   pad: { center: 'CENTER', left: 'LEFT', right: 'RIGHT', hidden: 'HIDDEN' },
   haptics: { off: 'OFF', light: 'LIGHT', normal: 'NORMAL', strong: 'STRONG' },
   swipe: { 20: 'LOW', 14: 'NORMAL', 10: 'HIGH', 7: 'VERY HIGH' },
+  crt: { off: 'OFF', scanlines: 'SCANLINES', crt: 'CRT' },
+  scaling: { fit: 'FIT', whole: 'WHOLE NUMBER' },
+  mappyCoinage: {
+    '1c1c': '1 COIN 1 CREDIT', '1c2c': '1 COIN 2 CREDITS', '1c3c': '1 COIN 3 CREDITS', '1c6c': '1 COIN 6 CREDITS',
+    '1c7c': '1 COIN 7 CREDITS', '2c1c': '2 COINS 1 CREDIT', '2c3c': '2 COINS 3 CREDITS', '3c1c': '3 COINS 1 CREDIT',
+  },
+  spVersion: { namco: 'NAMCO', midway: 'MIDWAY' },
+  spRank: [
+    'RANK 0 NORMAL', 'RANK 1 EASIEST', 'RANK 2', 'RANK 3', 'RANK 4', 'RANK 5', 'RANK 6 MEDIUM', 'RANK 7', 'RANK 8',
+    'RANK 9', 'RANK A', 'RANK B HARDEST', 'RANK C EASY AUTO', 'RANK D AUTO', 'RANK E AUTO', 'RANK F HARD AUTO',
+  ],
+  ppRank: { a: 'RANK A', b: 'RANK B', c: 'RANK C', d: 'RANK D' },
 } as const;
+/** What each BONUS LIFE switch setting (0-7) gives, by game, with LIVES at 1, 2 or 3 and with LIVES at 5 (the board
+ *  reads the same switches differently then; MAME's names). "+100K" is another extra life every 100,000 points after
+ *  the last one listed. */
+export const BONUS_LABELS = {
+  superpac: {
+    normal: ['NONE', '30K', '30K, 120K, +120K', '30K, 100K, +100K', '30K, 80K, +80K', '30K & 120K', '30K & 80K',
+      '30K & 100K'],
+    five: ['NONE', '40K', '30K', '40K, 120K, +120K', '30K, 100K, +100K', '40K & 120K', '30K & 120K', '30K & 100K'],
+  },
+  pacnpal: {
+    normal: ['30K', '30K & 100K', '30K & 80K', '30K & 70K', '20K & 70K', '30K, 80K, +80K', '20K, 70K, +70K', 'NONE'],
+    five: ['40K', '30K', '40K & 120K', '30K & 100K', '30K & 80K', '40K, 100K, +100K', '30K, 80K, +80K', 'NONE'],
+  },
+} as const satisfies Record<'superpac' | 'pacnpal', Record<'normal' | 'five', readonly string[]>>;
 
-/** Read by the ROM once, in task 0x14 (0x26D0) of the start-up after a reset: DSW1 (coinage, lives, bonus, difficulty,
- *  ghost names) and the cabinet bit IN1 bit 7. A change reaches the game only through a reset (the app's next launch,
- *  or a TEST / QUIT reset); the test screen (0x3174) reads them live. The rack-test switch is read every frame
- *  (0x08CD); the rest are app options. */
-export const LATCHED = [
-  'coinage', 'lives', 'bonus', 'hard', 'altNames', 'cocktail',
-] as const satisfies readonly (keyof Settings)[];
-/** Settings that take effect at once, without a reset. */
+/** The games on the Pac-Man board: one set of DIP and cabinet switches serves all three. */
+export const PAC_BOARD_GAMES: readonly GameKind[] = ['pacman', 'mspac', 'pacplus'];
+/** For each switch some game's program takes in only at a reset, the games that do (the SETTINGS screen marks the
+ *  row * for them): a change reaches such a game at its next reset (the app's next launch, or a TEST / QUIT reset).
+ *  src/board/machine.ts and src/mappy/machine.ts say when each board's program reads its own. The cabinet switch is
+ *  read at reset by every game but Pac & Pal, which reads it every frame. VERSION picks the program when the game is
+ *  picked. The other settings are read live, or are app options. */
+export const READ_AT_RESET: { readonly [K in keyof Settings]?: readonly GameKind[] } = {
+  coinage: PAC_BOARD_GAMES, lives: PAC_BOARD_GAMES, bonus: PAC_BOARD_GAMES, hard: PAC_BOARD_GAMES,
+  altNames: PAC_BOARD_GAMES,
+  cocktail: [...PAC_BOARD_GAMES, 'superpac'],
+  spVersion: ['superpac'], spCoinage: ['superpac'], spLives: ['superpac'], spBonus: ['superpac'],
+  spRank: ['superpac'], spDemo: ['superpac'],
+  ppCoinage: ['pacnpal'], ppLives: ['pacnpal'], ppBonus: ['pacnpal'], ppRank: ['pacnpal'],
+};
+/** The switches some game takes in only at a reset. */
+export const LATCHED = Object.keys(READ_AT_RESET) as readonly (keyof Settings)[];
+/** Settings that take effect at once, without a reset, in every game. */
 export const LIVE = [
   'speedupPac', 'speedupMs', 'speedupPlus', 'rackTest', 'saveHigh', 'resume', 'showTest', 'volume', 'haptics', 'crt',
-  'pad', 'swipe',
+  'scaling', 'pad', 'swipe',
 ] as const satisfies readonly (keyof Settings)[];
-export const isLatched = (k: keyof Settings): boolean => (LATCHED as readonly string[]).includes(k);
-/** True when the switches differ from what the running game latched at its last reset. */
-export const needsReset = (latched: Settings, switches: Settings): boolean =>
-  LATCHED.some((k) => latched[k] !== switches[k]);
-/** The latched switches that differ (changed on the SETTINGS screen, waiting for the next reset). */
-export const pendingKeys = (latched: Settings, switches: Settings): (keyof Settings)[] =>
-  LATCHED.filter((k) => latched[k] !== switches[k]);
-/** What task 0x14 latches from the switches; the live settings come along unchanged. */
+/** The settings that can change while a game is in progress (SETTINGS opened from the paused bar): the app's own
+ *  options, which neither the board nor its saved game reads. Every other row is shown but locked until the game is
+ *  over or QUIT: the board's switches, and the options that decide what is kept of the game (SAVE HIGH SCORE, RESUME
+ *  LEVEL) or change the paused bar (TEST BUTTONS). */
+export const IN_GAME = [
+  'crt', 'scaling', 'volume', 'haptics', 'pad', 'swipe',
+] as const satisfies readonly (keyof Settings)[];
+/** Setting `k`'s row is locked while a game is in progress. */
+export const lockedInGame = (k: keyof Settings): boolean => !(IN_GAME as readonly string[]).includes(k);
+/** The note at the top of SETTINGS opened over a paused game. */
+export const NOTE_IN_GAME = 'A game is paused. The greyed settings can be changed from the title screen.';
+/** Game `kind` takes setting `k` in only at a reset (its row carries the *). No game: nothing is latched. */
+export const isLatched = (k: keyof Settings, kind: GameKind | null): boolean =>
+  !!kind && !!READ_AT_RESET[k]?.includes(kind);
+/** The latched switches of game `kind` that differ from what it took in at its last reset (changed on the SETTINGS
+ *  screen, waiting for the next reset). */
+export const pendingKeys = (latched: Settings, switches: Settings, kind: GameKind): (keyof Settings)[] =>
+  LATCHED.filter((k) => isLatched(k, kind) && latched[k] !== switches[k]);
+/** True when game `kind` has a latched switch waiting for its next reset. */
+export const needsReset = (latched: Settings, switches: Settings, kind: GameKind): boolean =>
+  pendingKeys(latched, switches, kind).length > 0;
+/** What a program takes in from the switches at a reset; the live settings come along unchanged. */
 export const latch = (switches: Settings): Settings => ({ ...switches });
 
 // ---------------------------------------------------------------- the SETTINGS screen
-export type Section = 'main' | 'advanced' | 'app';
-/** Sections in screen order, with their headings (the main block sits under the screen's own heading). */
-export const SECTIONS: readonly { id: Section; title: string | null }[] = [
-  { id: 'main', title: null }, { id: 'advanced', title: 'ADVANCED SETTINGS' }, { id: 'app', title: 'APP' },
+/** The blocks of the SETTINGS screen. `game`: the running game's own rows. `board`: the switches the Pac-Man board's
+ *  three games share. `all`: the rows every game has. Then the advanced rows and the app's options. */
+export type Section = 'game' | 'board' | 'all' | 'advanced' | 'app';
+/** A block's heading: text, or the games it names (each in its picker colour). */
+export type Heading = string | readonly GameKind[];
+/** The blocks in screen order, with their headings. The `game` block is headed by the running game's name, so the
+ *  screen says whose switches these are; `board` names the three games whose one set of switches it holds. */
+export const SECTIONS: readonly { id: Section; heading: Heading | 'running game' }[] = [
+  { id: 'game', heading: 'running game' },
+  { id: 'board', heading: PAC_BOARD_GAMES },
+  { id: 'all', heading: 'ALL GAMES' },
+  { id: 'advanced', heading: 'ADVANCED SETTINGS' },
+  { id: 'app', heading: 'APP' },
 ];
 export interface Row {
   key: keyof Settings;
   label: string;
   section: Section;
   help: string;
-  /** Shown only while this game's board is the one picked. */
-  game?: GameKind;
-  /** Shown only while one of these games' boards is the one picked. */
+  /** The games whose machines read this setting: the row shows only while one of them runs. Unset: an app option,
+   *  shown for every game. */
   games?: readonly GameKind[];
+  /** A feature the running machine must have for the row to show. */
+  needs?: keyof MachineFeatures;
 }
 export const ROWS: readonly Row[] = [
   {
-    key: 'coinage', label: 'COINAGE', section: 'main',
+    key: 'coinage', label: 'COINAGE', section: 'board', games: PAC_BOARD_GAMES,
     help: 'This is what one coin buys. 2 COINS 1 CREDIT means you tap COIN twice for each game. ' +
       'FREE PLAY needs no coins.',
   },
   {
-    key: 'lives', label: 'LIVES', section: 'main',
+    key: 'lives', label: 'LIVES', section: 'board', games: PAC_BOARD_GAMES,
     help: 'How many lives you start a game with. Choose 1, 2, 3 or 5.',
   },
   {
-    key: 'bonus', label: 'BONUS LIFE', section: 'main',
+    key: 'bonus', label: 'BONUS LIFE', section: 'board', games: PAC_BOARD_GAMES,
     help: 'The score that earns you one extra life. You only get it once per game, and NONE turns it off.',
   },
   {
-    key: 'hard', label: 'DIFFICULTY', section: 'main',
+    key: 'hard', label: 'DIFFICULTY', section: 'board', games: PAC_BOARD_GAMES,
     help: 'HARD makes each level play like a later one. Level 1 uses the speeds and ghost timers of normal level 2, ' +
       'and so on. Fruit and scoring stay the same.',
   },
   {
-    key: 'speedupPac', label: 'SPEEDUP (PAC-MAN)', section: 'main', game: 'pacman',
+    key: 'speedupPac', label: 'SPEEDUP', section: 'game', games: ['pacman'],
     help: 'Saved separately for each game. FAST enables the classic 1980s arcade speedup chip (pacfast.6f) so ' +
       'Pac-Man moves about twice as fast while ghosts and music stay normal speed. ' +
       'ORIGINAL keeps stock arcade timing.',
   },
   {
-    key: 'speedupMs', label: 'SPEEDUP (MS. PAC-MAN)', section: 'main', game: 'mspac',
+    key: 'speedupMs', label: 'SPEEDUP', section: 'game', games: ['mspac'],
     help: 'Saved separately for each game. FAST enables the classic 1980s arcade speedup chip (pacfast.6f) so ' +
       'Ms. Pac-Man moves about twice as fast while ghosts and music stay normal speed. ' +
       'ORIGINAL keeps stock arcade timing.',
   },
   {
-    key: 'speedupPlus', label: 'SPEEDUP (PAC-MAN PLUS)', section: 'main', game: 'pacplus',
+    key: 'speedupPlus', label: 'SPEEDUP', section: 'game', games: ['pacplus'],
     help: 'Saved separately for each game. FAST enables the classic 1980s arcade speedup patch so ' +
       'Pac-Man moves about twice as fast while ghosts and music stay normal speed. ' +
       'ORIGINAL keeps stock arcade timing.',
   },
   {
-    key: 'cocktail', label: '2P ORIENTATION', section: 'main',
+    key: 'spVersion', label: 'VERSION', section: 'game', games: ['superpac'], needs: 'versions',
+    help: 'NAMCO runs superpac.zip, the original. MIDWAY runs superpacm.zip, the American release with the Bally ' +
+      'Midway title screen. It takes effect the next time you pick the game.',
+  },
+  {
+    key: 'spCoinage', label: 'COINAGE', section: 'game', games: ['superpac'],
+    help: 'This is what one coin buys. 2 COINS 1 CREDIT means you tap COIN twice for each game. ' +
+      '2 COINS 3 CREDITS gives 3 credits for every 2 coins. This board has no free play.',
+  },
+  {
+    key: 'spLives', label: 'LIVES', section: 'game', games: ['superpac'],
+    help: 'How many lives you start a game with. Choose 1, 2, 3 or 5.',
+  },
+  {
+    key: 'spBonus', label: 'BONUS LIFE', section: 'game', games: ['superpac'],
+    help: 'The scores that earn you an extra life. +100K means one more every 100,000 points after that. ' +
+      'The choices change with 5 LIVES, as on the real board.',
+  },
+  {
+    key: 'spRank', label: 'DIFFICULTY', section: 'game', games: ['superpac'],
+    help: 'The board\'s difficulty rank, as its service screen names it. RANK 0 is the normal setting, RANK 1 the ' +
+      'easiest and RANK B the hardest; C to F are the automatic ranks.',
+  },
+  {
+    key: 'ppCoinage', label: 'COINAGE', section: 'game', games: ['pacnpal'],
+    help: 'This is what one coin buys. 2 COINS 1 CREDIT means you tap COIN twice for each game. ' +
+      '2 COINS 3 CREDITS gives 3 credits for every 2 coins. This board has no free play.',
+  },
+  {
+    key: 'ppLives', label: 'LIVES', section: 'game', games: ['pacnpal'],
+    help: 'How many lives you start a game with. Choose 1, 2, 3 or 5.',
+  },
+  {
+    key: 'ppBonus', label: 'BONUS LIFE', section: 'game', games: ['pacnpal'],
+    help: 'The scores that earn you an extra life. +70K means one more every 70,000 points after that. ' +
+      'The choices change with 5 LIVES, as on the real board.',
+  },
+  {
+    key: 'ppRank', label: 'DIFFICULTY', section: 'game', games: ['pacnpal'],
+    help: 'The board\'s difficulty rank, as its service screen names it, from RANK A to RANK D. RANK A is the ' +
+      'factory setting.',
+  },
+  {
+    key: 'cocktail', label: '2P ORIENTATION', section: 'all', games: ALL_GAMES,
     help: 'NORMAL keeps the screen upright for both players. FLIPPED turns it 180° on player 2\'s turn, ' +
       'for a cocktail table where the players sit on opposite sides.',
   },
   {
-    key: 'saveHigh', label: 'SAVE HIGH SCORE', section: 'main',
-    help: 'ON keeps the high score between app launches and resets. ' +
-      'OFF clears it each time, as the real machine did when you switched it off.',
+    key: 'saveHigh', label: 'SAVE HIGH SCORE', section: 'all',
+    help: 'ON keeps each game\'s high score between app launches and resets. ' +
+      'OFF starts it afresh at every launch and reset, as the real machine did when you switched it off. ' +
+      'The saved one is not cleared: turn this ON and it is back from the next reset.',
   },
   {
-    key: 'resume', label: 'RESUME LEVEL', section: 'main',
+    key: 'resume', label: 'RESUME LEVEL', section: 'all',
     help: 'ON saves your game when you pause or close the app. ' +
       'Tap CONT on the title screen to pick up paused from the exact moment you left.',
   },
@@ -162,19 +300,32 @@ export const ROWS: readonly Row[] = [
       'such as -AAAAAAAA- and BBBBBBB. It changes nothing in play.',
   },
   {
-    key: 'rackTest', label: 'RACK TEST', section: 'advanced',
-    help: 'FITTED adds a SKIP button that clears the level\'s dots and jumps to the end of the level. ' +
-      'It\'s a service cheat from the real board.',
+    key: 'spDemo', label: 'DEMO SOUNDS', section: 'advanced', games: ['superpac'],
+    help: 'ON plays the game\'s sounds in the demo between the title screens. OFF keeps the demo silent.',
   },
   {
-    key: 'showTest', label: 'TEST BUTTONS', section: 'advanced',
+    key: 'rackTest', label: 'RACK TEST', section: 'advanced', games: [...PAC_BOARD_GAMES, 'superpac'],
+    help: 'FITTED adds a SKIP button that clears the level\'s dots and jumps to the end of the level. ' +
+      'It\'s a service cheat from the real board. On Super Pac-Man it works the board\'s freeze switch: ' +
+      'play stands still while the round ends and the next one is set up, then goes on.',
+  },
+  {
+    key: 'showTest', label: 'TEST BUTTONS', section: 'advanced', needs: 'testMode',
     help: 'ON shows a TEST button on the start screen and when paused. It opens the board\'s service screen with ' +
       'a memory check, a switch readout, and input and sound tests. Press it again to leave.',
   },
   {
-    key: 'crt', label: 'CRT SCANLINES', section: 'advanced',
-    help: 'ON overlays subtle horizontal arcade-monitor scanlines and a soft CRT vignette over the screen. ' +
-      'OFF shows raw razor-sharp pixels.',
+    key: 'crt', label: 'SCREEN EFFECT', section: 'advanced',
+    help: 'OFF shows the game\'s pixels sharp and plain. SCANLINES lays fine dark lines and a soft dark edge over ' +
+      'the picture. CRT draws it the way an arcade monitor shows it: soft glowing pixels, thin dark lines running ' +
+      'down the picture (the cabinet\'s monitor sits on its side), a fine red, green and blue pattern, and a ' +
+      'gently curved screen with darker corners. If the phone cannot draw CRT, you get SCANLINES instead.',
+  },
+  {
+    key: 'scaling', label: 'SCALING', section: 'advanced',
+    help: 'FIT makes the picture as big as the screen allows, so a few rows or columns of game pixels come out a ' +
+      'little thicker than the rest. WHOLE NUMBER draws every game pixel as the same square of screen pixels, ' +
+      'all exactly alike. On some screens that makes the picture quite a bit smaller.',
   },
   {
     key: 'volume', label: 'VOLUME', section: 'app',
@@ -190,8 +341,10 @@ export const ROWS: readonly Row[] = [
     key: 'pad', label: 'PAD', section: 'app',
     help: 'CENTER, LEFT, or RIGHT places four arrow buttons under (or beside) the maze for two-handed or ' +
       'one-handed play. You can always steer by swiping anywhere on the screen, so HIDDEN removes the buttons. ' +
+      'Super Pac-Man and Pac & Pal add a round SPEED or FIRE button on the other side, for your other thumb; ' +
+      'with HIDDEN it sits on the right. ' +
       'Gamepad: D-pad or stick steers, Select/X inserts coin, Start plays/pauses, Y starts 2P, ' +
-      'A continues/resumes, B goes back.',
+      'A continues/resumes and is the game button in play, B goes back.',
   },
   {
     key: 'swipe', label: 'SWIPE SENSITIVITY', section: 'app',
@@ -199,15 +352,51 @@ export const ROWS: readonly Row[] = [
       'swipes, and LOW ignores small slips of the finger.',
   },
 ];
-/** The note under the rows (the * marks the latched switches). */
-export const NOTE = '* Takes effect after restart. Restart to apply';
+/** A row shows while a machine runs that reads its setting: one of the row's games, with the feature it needs. */
+export const rowShown = (r: Row, m: Pick<Machine, 'kind' | 'features'> | null): boolean =>
+  (!r.games || (!!m && r.games.includes(m.kind))) && (!r.needs || (!!m && m.features[r.needs]));
+/** The note under the rows (the * marks the latched switches): what a restart of the game is. QUIT powers the same
+ *  program on again, so VERSION, which picks the program, waits for the game to be picked; with its row on the screen
+ *  the note says so. */
+export const NOTE = '* Takes effect when the game restarts: after QUIT, or the next time you pick it.';
+export const NOTE_VERSION =
+  '* Takes effect when the game restarts: after QUIT, or the next time you pick it (VERSION only then).';
+/** The note under the rows while machine `m` runs. */
+export const noteText = (m: Pick<Machine, 'kind' | 'features'> | null): string =>
+  screenBlocks(m).some((b) => b.rows.some((r) => r.key === 'spVersion')) ? NOTE_VERSION : NOTE;
+
+/** A block as the SETTINGS screen shows it: its heading and its rows. */
+export interface Block { id: Section; heading: Heading; rows: readonly Row[] }
+/** The blocks the SETTINGS screen shows while machine `m` runs, in order, each with the rows shown for it. A block
+ *  with no rows is left out (the Super Pac-Man board's games have no `board` block). */
+export function screenBlocks(m: Pick<Machine, 'kind' | 'features'> | null): Block[] {
+  return SECTIONS.map((s) => ({
+    id: s.id,
+    heading: s.heading === 'running game' ? (m ? [m.kind] : []) : s.heading,
+    rows: ROWS.filter((r) => r.section === s.id && rowShown(r, m)),
+  })).filter((b) => b.rows.length > 0);
+}
+/** The note under the rows: shown when a row on the screen carries the *. */
+export const noteShown = (m: Pick<Machine, 'kind' | 'features'> | null): boolean =>
+  screenBlocks(m).some((b) => b.rows.some((r) => isLatched(r.key, m?.kind ?? null)));
 
 /** The text on a setting's value button. */
-export function valueLabel<K extends keyof Settings>(key: K, v: Settings[K]): string {
+export function valueLabel<K extends keyof Settings>(
+  key: K, v: Settings[K], s: Pick<Settings, 'spLives' | 'ppLives'> = DEFAULT_SETTINGS,
+): string {
   switch (key) {
     case 'coinage': return LABELS.coinage[v as Coinage];
+    case 'spCoinage':
+    case 'ppCoinage': return LABELS.mappyCoinage[v as MappyCoinage];
+    case 'spVersion': return LABELS.spVersion[v as Settings['spVersion']];
+    case 'spRank': return LABELS.spRank[v as SpRank];
+    case 'ppRank': return LABELS.ppRank[v as Settings['ppRank']];
+    case 'spBonus': return BONUS_LABELS.superpac[s.spLives === 5 ? 'five' : 'normal'][v as BonusCode];
+    case 'ppBonus': return BONUS_LABELS.pacnpal[s.ppLives === 5 ? 'five' : 'normal'][v as BonusCode];
     case 'bonus': return LABELS.bonus[v as Settings['bonus']];
     case 'swipe': return LABELS.swipe[v as Settings['swipe']];
+    case 'spLives':
+    case 'ppLives':
     case 'lives': return String(v);
     case 'volume': return `${v}%`;
     case 'hard': return v ? 'HARD' : 'NORMAL';
@@ -219,6 +408,8 @@ export function valueLabel<K extends keyof Settings>(key: K, v: Settings[K]): st
     case 'rackTest': return v ? 'FITTED' : 'NONE';
     case 'pad': return LABELS.pad[v as PadMode];
     case 'haptics': return LABELS.haptics[v as HapticLevel];
+    case 'crt': return LABELS.crt[v as CrtMode];
+    case 'scaling': return LABELS.scaling[v as Scaling];
     default: return v ? 'ON' : 'OFF';
   }
 }
@@ -236,14 +427,16 @@ export function markPadExplicit() { padExplicit = true; }
 /** Default PAD alignment by screen size: RIGHT on tablets (shortest side >= 600 CSS px / sw600dp), CENTER on phones. */
 export const defaultPadForViewport = (w: number, h: number): PadMode => (Math.min(w, h) >= 600 ? 'right' : 'center');
 /** Settings from their stored JSON: each value is kept only if it is one of the options, else the default. Settings
- *  stored in older shapes still load: PAD as a boolean, one `speedup` flag for every game, and HAPTICS as a boolean
- *  (ON becomes the default strength). */
+ *  stored in older shapes still load: PAD as a boolean, one `speedup` flag for every game, HAPTICS as a boolean (ON
+ *  becomes the default strength), and CRT SCANLINES as a boolean (ON is SCANLINES, whose lines ran across the picture then and
+ *  run down it now; OFF is OFF). */
 export function parseSettings(raw: unknown, fallbackPad: PadMode = DEFAULT_SETTINGS.pad): Settings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const s: Settings = { ...DEFAULT_SETTINGS, pad: fallbackPad };
   if (r.pad === true) s.pad = 'center';
   else if (r.pad === false) s.pad = 'hidden';
   if (r.haptics === false) s.haptics = 'off';
+  if (r.crt === true) s.crt = 'scanlines';
   if (r.speedup === true) {
     s.speedupPac = true;
     s.speedupMs = true;

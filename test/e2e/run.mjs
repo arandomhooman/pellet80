@@ -1,16 +1,23 @@
 // Run the walk (walk.mjs) on two builds and compare them checkpoint by checkpoint.
 //
 //   node test/e2e/run.mjs --roms <dir> --a <dist> --b <dist> [--fake-audio] [--sections roms,pacman,...]
-//                         [--out <dir>] [--selfcheck]
+//                         [--out <dir>] [--selfcheck] [--compare-all]
 //
 // The ROM folder (also PELLET80_ROMS) holds pacman.zip, mspacman.zip, pacplus.zip and, for the wrong-file test,
-// Ms._Pac-Man.zip. Partial sets are made from them in a temp folder and deleted afterwards. Traces, screenshots and
+// Ms._Pac-Man.zip; the sections of the Super Pac-Man board's games also need superpac.zip, superpacm.zip and
+// pacnpal.zip. Partial sets are made from them in a temp folder and deleted afterwards. Traces, screenshots and
 // report.md go to --out (default: a new temp folder); they show ROM graphics, so keep them out of the repo.
+//
+// The sections of walk-mappy.mjs (HEAD_ONLY) check what build B adds, so build A may lack it: they run twice on
+// build B, and the two runs must match exactly (the same inputs on the same frames give the same checkpoints). The
+// other sections run once on each build, and the two builds are compared.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { launchChrome, serve, Page, VIEWPORTS } from './lib.mjs';
-import { SECTIONS, LAYOUTS, layout } from './walk.mjs';
+import { SECTIONS as PAC_SECTIONS, LAYOUTS, layout } from './walk.mjs';
+import { MAPPY_SECTIONS, NEW_LAYOUTS, newLayout } from './walk-mappy.mjs';
+import { PICTURE_SECTIONS } from './walk-picture.mjs';
 import { readZip, writeZip } from './zipkit.mjs';
 
 // ---------------------------------------------------------------- arguments
@@ -23,7 +30,14 @@ const fakeAudio = flag('fake-audio');
 const selfcheck = flag('selfcheck');
 const nameA = opt('a-name', distA ? path.basename(path.resolve(distA)) : 'A');
 const nameB = opt('b-name', distB ? path.basename(path.resolve(distB)) : 'B');
-const ALL = [...Object.keys(SECTIONS), 'layout'];
+const SECTIONS = { ...PAC_SECTIONS, ...MAPPY_SECTIONS, ...PICTURE_SECTIONS };
+// --compare-all: compare the walk-mappy sections between A and B too, for a baseline that already has them. The
+// picture sections stay B only.
+const compareAll = flag('compare-all');
+const HEAD_ONLY = new Set([
+  ...(compareAll ? [] : [...Object.keys(MAPPY_SECTIONS), 'newLayout']), ...Object.keys(PICTURE_SECTIONS),
+]);
+const ALL = [...Object.keys(PAC_SECTIONS), 'layout', ...Object.keys(MAPPY_SECTIONS), 'newLayout', ...Object.keys(PICTURE_SECTIONS)];
 const sections = (opt('sections') || ALL.join(',')).split(',').filter(Boolean);
 if (!romDir || !distB || (!distA && !selfcheck)) {
   console.error('usage: node test/e2e/run.mjs --roms <dir> --a <distA> --b <distB> [--fake-audio] [--sections a,b] [--out dir] [--selfcheck]');
@@ -35,14 +49,23 @@ mkdirSync(path.join(out, 'shots'), { recursive: true });
 
 // ---------------------------------------------------------------- ROM files, and partial sets made from them
 const romTmp = mkdtempSync(path.join(tmpdir(), 'pellet80-e2e-roms-'));
-function prepareRoms() {
+function prepareRoms(needNew) {
   const src = (n) => path.join(romDir, n);
-  for (const n of ['pacman.zip', 'mspacman.zip', 'pacplus.zip', 'Ms._Pac-Man.zip']) {
+  for (const n of ['pacman.zip', 'mspacman.zip', 'pacplus.zip', 'Ms._Pac-Man.zip', ...(needNew ? NEW_ZIPS : [])]) {
     if (!existsSync(src(n))) throw new Error(`missing ${src(n)}`);
   }
   const subset = (from, keep, name) => {
     const entries = readZip(readFileSync(src(from))).filter((e) => keep(e.name));
     const file = path.join(romTmp, name);
+    writeFileSync(file, writeZip(entries));
+    return file;
+  };
+  /** A Midway Super Pac-Man zip that holds the chips it shares with the Namco set too, as a non-merged set does. */
+  const midwayWhole = () => {
+    const shared = ['spc-3.1k', 'spv-2.3f', 'superpac.4c', 'superpac.4e', 'superpac.3l', 'superpac.3m'];
+    const entries = [...readZip(readFileSync(src('superpacm.zip'))), ...readZip(readFileSync(src('superpac.zip')))
+      .filter((e) => shared.includes(e.name))];
+    const file = path.join(romTmp, 'superpacm-whole.zip');
     writeFileSync(file, writeZip(entries));
     return file;
   };
@@ -55,13 +78,17 @@ function prepareRoms() {
     msOwn: subset('mspacman.zip', (n) => ['u5', 'u6', 'u7', '5e', '5f'].includes(n), 'mspacman-own.zip'),
     pacOne: subset('pacman.zip', (n) => n === 'pacman.6e', 'pacman-6e-only.zip'),
     huge,
+    superpac: src('superpac.zip'), superpacm: src('superpacm.zip'), pacnpal: src('pacnpal.zip'),
+    ...(needNew ? { superpacmWhole: midwayWhole() } : {}),
   };
 }
+const NEW_ZIPS = ['superpac.zip', 'superpacm.zip', 'pacnpal.zip'];
 
 // ---------------------------------------------------------------- running a section on one build
 async function runSection(chrome, url, tag, section, { perturb = false } = {}) {
   const trace = { tag, section, checks: [], expects: [], ramHashes: [], error: null };
-  const vpName = section.startsWith('layout:') ? section.slice(7) : 'phone';
+  const lay = /^(layout|newLayout):(.+)$/.exec(section);
+  const vpName = lay ? lay[2] : 'phone';
   const p = await Page.open(chrome, url, { viewport: VIEWPORTS[vpName], fakeAudio });
   const ctx = {
     roms, tag, section, perturb, shots: path.join(out, 'shots'),
@@ -69,7 +96,8 @@ async function runSection(chrome, url, tag, section, { perturb = false } = {}) {
     expect: (ok, msg) => trace.expects.push({ ok, msg, at: trace.checks.length ? trace.checks[trace.checks.length - 1].label : '' }),
   };
   try {
-    if (section.startsWith('layout:')) await layout(p, ctx, vpName, VIEWPORTS);
+    if (lay?.[1] === 'layout') await layout(p, ctx, vpName, VIEWPORTS);
+    else if (lay) await newLayout(p, ctx, vpName, VIEWPORTS);
     else await SECTIONS[section](p, ctx);
   } catch (e) {
     trace.error = String(e && e.stack || e);
@@ -89,7 +117,10 @@ function normalize(o, expected) {
     expected.add(`build stamp: ${o.dom.settings.match(STAMP)[0]}`);
     c.dom.settings = c.dom.settings.replace(STAMP, 'BUILD <stamp>');
   }
-  if (!fakeAudio) delete c.wsg;   // real audio: when the stream runs depends on the real audio thread
+  if (!fakeAudio) {   // real audio: when the stream runs depends on the real audio thread
+    delete c.wsg;
+    delete c.n15xx;
+  }
   delete c.logs?.events;
   // unlock() runs from pointerup, click and keydown alike and is idempotent; whether Chrome turns a touch into a
   // click depends on how long the touch lasted in real time, so only that it ran on a tick is compared
@@ -150,7 +181,11 @@ function compare(ta, tb) {
 }
 
 // ---------------------------------------------------------------- main
-const roms = prepareRoms();
+const expanded = sections.flatMap((s) => (s === 'layout' ? LAYOUTS.map((v) => `layout:${v}`)
+  : s === 'newLayout' ? NEW_LAYOUTS.map((v) => `newLayout:${v}`) : [s]));
+const headOnly = (s) => HEAD_ONLY.has(s.replace(/:.*/, ''));
+const needsNewZips = (s) => headOnly(s) || s.replace(/:.*/, '') in MAPPY_SECTIONS || s.startsWith('newLayout');
+const roms = prepareRoms(expanded.some(needsNewZips));
 const servers = [], report = [];
 let failures = 0;
 const chrome = await launchChrome();
@@ -159,7 +194,6 @@ const fmt = (v) => JSON.stringify(v)?.slice(0, 160);
 const runProblems = (t) => t.expects.filter((e) => !e.ok).length + (t.error ? 1 : 0);
 try {
   const sB = await serve(distB); servers.push(sB);
-  const expanded = sections.flatMap((s) => (s === 'layout' ? LAYOUTS.map((v) => `layout:${v}`) : [s]));
   if (selfcheck) {
     // the harness itself: the same build twice must match exactly; one input a tick later must not
     for (const s of expanded) {
@@ -181,12 +215,15 @@ try {
   } else {
     const sA = await serve(distA); servers.push(sA);
     for (const s of expanded) {
-      const ta = await runSection(chrome, sA.url, nameA, s);
-      const tb = await runSection(chrome, sB.url, nameB, s);
+      // a HEAD_ONLY section: build B twice, which must match exactly
+      const own = headOnly(s);
+      const [urlA, tagA, tagB] = own ? [sB.url, `${nameB}-run1`, `${nameB}-run2`] : [sA.url, nameA, nameB];
+      const ta = await runSection(chrome, urlA, tagA, s);
+      const tb = await runSection(chrome, sB.url, tagB, s);
       const c = compare(ta, tb);
       const start = report.length;
-      report.push(`## ${s}`);
-      for (const [t, nm] of [[ta, nameA], [tb, nameB]]) {
+      report.push(own ? `## ${s} (${nameB} only: run 1 vs run 2)` : `## ${s}`);
+      for (const [t, nm] of [[ta, tagA], [tb, tagB]]) {
         const bad = t.expects.filter((e) => !e.ok);
         report.push(`- ${nm}: ${t.checks.length} checkpoints, ${t.expects.length - bad.length}/${t.expects.length} expectations pass${t.error ? `, ERROR ${t.error.split('\n').slice(0, 3).join(' | ')}` : ''}`);
         for (const e of bad) report.push(`  - FAIL (${e.at}): ${e.msg}`);
@@ -194,7 +231,7 @@ try {
         if (ex.length) report.push(`  - exceptions / console: ${ex.slice(0, 6).map((x) => String(x).slice(0, 200)).join(' || ')}`);
         failures += runProblems(t) + ex.length;
       }
-      report.push(`- ${nameA} vs ${nameB}: ${c.diffs.length} differing checkpoints; first RAM divergence: ${!c.hasRam ? 'n/a (prod build, or no game was started)' : c.firstRamDivergence < 0 ? 'none' : `tick ${c.firstRamDivergence}`} (ticks ${c.ticks.join(' / ')})`);
+      report.push(`- ${tagA} vs ${tagB}: ${c.diffs.length} differing checkpoints; first RAM divergence: ${!c.hasRam ? 'n/a (prod build, or no game was started)' : c.firstRamDivergence < 0 ? 'none' : `tick ${c.firstRamDivergence}`} (ticks ${c.ticks.join(' / ')})`);
       if (c.expected.length) report.push(`  - expected differences: ${c.expected.join('; ')}`);
       for (const d of c.diffs.slice(0, 12)) report.push(`  - DIFF ${d.label}: ${d.list.slice(0, 6).map((x) => `${x.path}: ${fmt(x.a)} vs ${fmt(x.b)}`).join('; ')}`);
       // RAM can diverge between two checkpoints and converge again, or after the last one

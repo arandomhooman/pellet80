@@ -7,7 +7,7 @@ export interface UiState {
   /** That program was entered with the service switch: test mode, its exit grid and the hidden-picture sequence, until
    *  the game starts again. False for the plain power-on self-test. */
   testSession: boolean;
-  /** The service (TEST) switch, IN1 bit 4. */
+  /** The service (TEST) switch. */
   serviceSwitch: boolean;
   /** No game in progress: the attract list, the coin screen or the demo. */
   idle: boolean;
@@ -48,8 +48,9 @@ export interface BarButtons {
   pause: boolean;
 }
 /** Which bar buttons show. In play only PAUSE, SOUND, COIN (not in free play) and SKIP (rack test fitted); paused adds
- *  QUIT and TEST and drops COIN and SKIP; the start screens and test mode have COIN, 1P, 2P and SET. In test mode COIN,
- *  1P and 2P are the raw switches, so COIN shows even in free play. */
+ *  QUIT, SET and TEST and drops COIN and SKIP; the start screens and test mode have COIN, 1P, 2P and SET. In test mode
+ *  COIN, 1P and 2P are the raw switches, so COIN shows even in free play. SETTINGS opened over a paused game lets only
+ *  the app's own options change (src/settings.ts: IN_GAME). */
 export function barButtons(s: UiState): BarButtons {
   const m = barMode(s), start = m === 'attract' || m === 'test';
   return {
@@ -57,7 +58,7 @@ export function barButtons(s: UiState): BarButtons {
     skip: m === 'play' && s.rackTest,
     quit: m === 'paused',
     coin: m === 'test' || ((m === 'attract' || m === 'play') && !s.freePlay),
-    p1: start, p2: start, set: start,
+    p1: start, p2: start, set: start || m === 'paused',
     sound: true,
     pause: m === 'play' || m === 'paused',
   };

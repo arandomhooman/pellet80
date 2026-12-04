@@ -13,7 +13,8 @@
 // Ms. Pac-Man: any access to 0x3FF8-0x3FFF selects the Ms. view, any access to the seven clear traps selects plain
 // Pac-Man; it starts set. The IM2 vector word is read through this map.
 import { createZ80, type Z80, type Z80State } from '../z80/z80.mjs';
-import { applySpeedupPatch, type GameKind, type RomViews } from './romset.ts';
+import type { GameKind } from '../machine.ts';
+import { applySpeedupPatch, type RomViews } from './romset.ts';
 
 export const LINE_T = 192, FRAME_T = 264 * LINE_T, VBL_T = 224 * LINE_T;
 /** The main loop's idle poll (ld hl,(#4c82); ld a,(hl); and a; jp m,#238d): 37 T and R + 4 a pass. */

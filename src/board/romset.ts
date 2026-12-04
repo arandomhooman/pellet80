@@ -1,13 +1,13 @@
-// Pure MAME ROM matcher & hardware decoder for the Pac-Man / Ms. Pac-Man arcade board (zero copyrighted ROM bytes).
-// Matches ROM chips strictly by (size, CRC32) across any number of split or merged MAME ZIP archives, then decodes:
+// Pure MAME ROM matcher (zero copyrighted ROM bytes): the chip table of every game, matched strictly by (size, CRC32)
+// across any number of split or merged MAME ZIP archives, which chips each game needs, and the chip pool queries the
+// picker and MANAGE ROMS use. Then the Pac-Man / Ms. Pac-Man board's decoders:
 //   - Program views (Pac-Man 64 KB mirror; Ms. Pac-Man aux bit-swap decryption + 40 hardware patches)
 //   - Character tiles (5e, 4 KB -> 256 8x8 pen strings) and hardware sprites (5f, 4 KB -> 64 16x16 pen strings)
 //   - Color PROMs (82s123.7f 32 B RGB resistor weights + 82s126.4a 256 B lookup)
 //   - Sound waveform PROM (82s126.1m 256 B -> 8x32 4-bit waveforms)
+// The Super Pac-Man board's games assemble their chips in src/mappy/romset.ts.
+import { ALL_GAMES, type GameKind } from '../machine.ts';
 import { crc32, unzipDetailed } from './zip.ts';
-
-export type GameKind = 'pacman' | 'mspac' | 'pacplus';
-export const ALL_GAMES: readonly GameKind[] = ['pacman', 'mspac', 'pacplus'];
 
 export type ChipId =
   | '6e' | '6f' | '6h' | '6j'
@@ -16,7 +16,13 @@ export type ChipId =
   | 'u5' | 'u6' | 'u7'
   | 'ms5e' | 'ms5f'
   | 'p6e' | 'p6f' | 'p6h' | 'p6j'
-  | 'p5e' | 'p5f' | 'p7f' | 'p4a';
+  | 'p5e' | 'p5f' | 'p7f' | 'p4a'
+  | 'sp1c' | 'sp1b' | 'sp1k' | 'sp3c' | 'sp3f' | 'sp4c' | 'sp4e' | 'sp3l' | 'sp3m'
+  | 'spm1c' | 'spm1b' | 'spm3c'
+  | 'pp1d' | 'pp1c' | 'pp1b' | 'pp1k' | 'pp3c' | 'pp3f' | 'pp4c' | 'pp4e' | 'pp3l' | 'pp3m';
+
+/** The games on the Pac-Man board. */
+export type PacGameKind = Extract<GameKind, 'pacman' | 'mspac' | 'pacplus'>;
 
 export interface ChipSpec {
   readonly id: ChipId;
@@ -50,21 +56,85 @@ export const CHIP_SPECS: readonly ChipSpec[] = [
   { id: 'p5f', label: 'pacplus.5f', size: 4096, crc: 0x4de65cdd },
   { id: 'p7f', label: 'pacplus.7f', size: 32, crc: 0x063dd53a },
   { id: 'p4a', label: 'pacplus.4a', size: 256, crc: 0xe271a166 },
+  // The Super Pac-Man board (MAME -listxml superpac, superpacm, pacnpal): superpac.zip, superpacm.zip (a split clone
+  // holds only its first three chips here; it takes the rest from superpac.zip) and pacnpal.zip.
+  { id: 'sp1c', label: 'sp1-2.1c', size: 8192, crc: 0x4bb33d9c },
+  { id: 'sp1b', label: 'sp1-1.1b', size: 8192, crc: 0x846fbb4a },
+  { id: 'sp1k', label: 'spc-3.1k', size: 4096, crc: 0x04445ddb },
+  { id: 'sp3c', label: 'sp1-6.3c', size: 4096, crc: 0x91c5935c },
+  { id: 'sp3f', label: 'spv-2.3f', size: 8192, crc: 0x670a42f2 },
+  { id: 'sp4c', label: 'superpac.4c', size: 32, crc: 0x9ce22c46 },
+  { id: 'sp4e', label: 'superpac.4e', size: 256, crc: 0x1253c5c1 },
+  { id: 'sp3l', label: 'superpac.3l', size: 256, crc: 0xd4d7026f },
+  { id: 'sp3m', label: 'superpac.3m', size: 256, crc: 0xad43688f },
+  { id: 'spm1c', label: 'spc-2.1c', size: 8192, crc: 0x1a38c30e },
+  { id: 'spm1b', label: 'spc-1.1b', size: 8192, crc: 0x730e95a9 },
+  { id: 'spm3c', label: 'spv-1.3c', size: 4096, crc: 0x78337e74 },
+  { id: 'pp1d', label: 'pap1-3b.1d', size: 8192, crc: 0xed64a565 },
+  { id: 'pp1c', label: 'pap1-2b.1c', size: 8192, crc: 0x15308bcf },
+  { id: 'pp1b', label: 'pap3-1.1b', size: 8192, crc: 0x3cac401c },
+  { id: 'pp1k', label: 'pap1-4.1k', size: 4096, crc: 0x330e20de },
+  { id: 'pp3c', label: 'pap1-6.3c', size: 4096, crc: 0xa36b96cb },
+  { id: 'pp3f', label: 'pap1-5.3f', size: 8192, crc: 0xfb6f56e3 },
+  { id: 'pp4c', label: 'pap1-6.4c', size: 32, crc: 0x52634b41 },
+  { id: 'pp4e', label: 'pap1-5.4e', size: 256, crc: 0xac46203c },
+  { id: 'pp3l', label: 'pap1-4.3l', size: 256, crc: 0x686bde84 },
+  { id: 'pp3m', label: 'pap1-3.3m', size: 256, crc: 0x94782db5 },
+];
+
+/** Chips of MAME sets the app does not run (Pac & Pal's clones pacnpal2 and pacnchmp: nobody could test them), by the
+ *  set's zip name. Only their own chips: the ones they share with pacnpal are pacnpal's. A zip holding one of these is
+ *  that version's, whatever else it holds, unless it also holds the whole pacnpal set (a merged pacnpal.zip carries
+ *  its clones' chips): the import takes none of its chips and says which set to use instead. A loose file that is
+ *  one of these is named the same way. */
+export const UNSUPPORTED_CHIPS: readonly { set: string; size: number; crc: number }[] = [
+  { set: 'pacnpal2.zip', size: 8192, crc: 0xd7ec2719 },
+  { set: 'pacnpal2.zip', size: 8192, crc: 0x0245396e },
+  { set: 'pacnpal2.zip', size: 8192, crc: 0x7f046b58 },
+  { set: 'pacnchmp.zip', size: 8192, crc: 0x20a07d3d },
+  { set: 'pacnchmp.zip', size: 8192, crc: 0x505bae56 },
+  { set: 'pacnchmp.zip', size: 4096, crc: 0x93d15c30 },
+  { set: 'pacnchmp.zip', size: 8192, crc: 0x39f44aa4 },
+  { set: 'pacnchmp.zip', size: 32, crc: 0x18c3db79 },
+  { set: 'pacnchmp.zip', size: 256, crc: 0x875b49bb },
+  { set: 'pacnchmp.zip', size: 256, crc: 0x23701566 },
 ];
 
 export const BASE_CHIPS: readonly ChipId[] = ['6e', '6f', '6h', '6j', 'prom7f', 'prom4a', 'prom1m'];
 export const PROM_CHIPS: readonly ChipId[] = ['prom7f', 'prom4a', 'prom1m'];
 export const CHIP_SIZES: ReadonlySet<number> = new Set(CHIP_SPECS.map((s) => s.size));
-export const EXPECTED_VIEW_CRC: Record<GameKind, number> = { pacman: 0x6e8347cf, mspac: 0x6f06848b, pacplus: 0 };
+export const EXPECTED_VIEW_CRC: Record<PacGameKind, number> = { pacman: 0x6e8347cf, mspac: 0x6f06848b, pacplus: 0 };
+
+/** Super Pac-Man's chips shared by its Namco and Midway versions (superpac.zip's; superpacm.zip lacks them). */
+export const SUPERPAC_SHARED: readonly ChipId[] = ['sp1k', 'sp3f', 'sp4c', 'sp4e', 'sp3l', 'sp3m'];
+/** Super Pac-Man's Namco program and characters, and the Midway ones (superpacm.zip's own chips). */
+export const SUPERPAC_NAMCO: readonly ChipId[] = ['sp1c', 'sp1b', 'sp3c'];
+export const SUPERPAC_MIDWAY: readonly ChipId[] = ['spm1c', 'spm1b', 'spm3c'];
+
+/** The complete chip sets each game runs from, in order of preference: the game is ready when one of them is
+ *  complete. Super Pac-Man runs either its Namco set or its Midway one; every other game has one set. */
+export const GAME_SETS: Record<GameKind, readonly (readonly ChipId[])[]> = {
+  pacman: [[...BASE_CHIPS, 'pac5e', 'pac5f']],
+  mspac: [[...BASE_CHIPS, 'u5', 'u6', 'u7', 'ms5e', 'ms5f']],
+  pacplus: [['p6e', 'p6f', 'p6h', 'p6j', 'p5e', 'p5f', 'p7f', 'p4a', 'prom1m']],
+  superpac: [[...SUPERPAC_NAMCO, ...SUPERPAC_SHARED], [...SUPERPAC_MIDWAY, ...SUPERPAC_SHARED]],
+  pacnpal: [['pp1d', 'pp1c', 'pp1b', 'pp1k', 'pp3c', 'pp3f', 'pp4c', 'pp4e', 'pp3l', 'pp3m']],
+};
+/** Every chip a game can use, in any of its sets (REMOVE drops these, apart from those another game needs). */
+const allChips = (kind: GameKind): readonly ChipId[] => [...new Set(GAME_SETS[kind].flat())];
 export const GAME_CHIPS: Record<GameKind, readonly ChipId[]> = {
-  pacman: [...BASE_CHIPS, 'pac5e', 'pac5f'],
-  mspac: [...BASE_CHIPS, 'u5', 'u6', 'u7', 'ms5e', 'ms5f'],
-  pacplus: ['p6e', 'p6f', 'p6h', 'p6j', 'p5e', 'p5f', 'p7f', 'p4a', 'prom1m'],
+  pacman: allChips('pacman'),
+  mspac: allChips('mspac'),
+  pacplus: allChips('pacplus'),
+  superpac: allChips('superpac'),
+  pacnpal: allChips('pacnpal'),
 };
 export const EXCLUSIVE_CHIPS: Record<GameKind, readonly ChipId[]> = {
   pacman: ['pac5e', 'pac5f'],
   mspac: ['u5', 'u6', 'u7', 'ms5e', 'ms5f'],
   pacplus: ['p6e', 'p6f', 'p6h', 'p6j', 'p5e', 'p5f', 'p7f', 'p4a'],
+  superpac: GAME_CHIPS.superpac,
+  pacnpal: GAME_CHIPS.pacnpal,
 };
 
 export type ChipPool = Partial<Record<ChipId, Uint8Array>>;
@@ -302,20 +372,35 @@ export function decodeWaves1m(prom1m: Uint8Array): number[][] {
 }
 
 // ---- Chip pool queries & assembly
+/** The set of `kind` that is closest to complete in `pool`: the first complete one, else the one with the fewest
+ *  chips missing (the first of equals). Its chips are what the game still needs, and what MANAGE ROMS counts. */
+export function neededChips(kind: GameKind, pool: ChipPool): readonly ChipId[] {
+  let best = GAME_SETS[kind][0], bestMissing = Infinity;
+  for (const set of GAME_SETS[kind]) {
+    const missing = set.filter((id) => !pool[id]).length;
+    if (missing < bestMissing) {
+      best = set;
+      bestMissing = missing;
+    }
+  }
+  return best;
+}
+
 export function missingChips(kind: GameKind, pool: ChipPool): ChipSpec[] {
-  return GAME_CHIPS[kind].filter((id) => !pool[id]).map((id) => CHIP_SPECS.find((s) => s.id === id)!);
+  return neededChips(kind, pool).filter((id) => !pool[id]).map((id) => CHIP_SPECS.find((s) => s.id === id)!);
 }
 
 export function isGameReady(kind: GameKind, pool: ChipPool): boolean {
-  return GAME_CHIPS[kind].every((id) => !!pool[id]);
+  return GAME_SETS[kind].some((set) => set.every((id) => !!pool[id]));
 }
 
 export function hasAnyGameChips(kind: GameKind, pool: ChipPool): boolean {
   return EXCLUSIVE_CHIPS[kind].some((id) => !!pool[id]);
 }
 
-/** Assemble a runnable GamePack from a complete ChipPool. Throws if any required chip is missing. */
-export function buildGamePack(kind: GameKind, pool: ChipPool): GamePack {
+/** Assemble a runnable GamePack of a Pac-Man board game from a complete ChipPool. Throws if any required chip is
+ *  missing. */
+export function buildGamePack(kind: PacGameKind, pool: ChipPool): GamePack {
   const miss = missingChips(kind, pool);
   if (miss.length) throw new Error(`Missing ROMs for ${kind}: ${miss.map((m) => m.label).join(', ')}`);
   const waves = decodeWaves1m(pool.prom1m!);
@@ -364,8 +449,11 @@ export async function importRomBuffers(
   const unmatchedFiles: string[] = [];
   const errors: string[] = [];
 
+  const specOf = (size: number, crc: number) => CHIP_SPECS.find((s) => s.size === size && s.crc === crc);
+  const unsupported = (size: number, crc: number) => UNSUPPORTED_CHIPS.some((u) => u.size === size && u.crc === crc);
+  const notSupported = (name: string) => `${name}: this Pac & Pal version is not supported, use pacnpal.zip`;
   const matchOne = (data: Uint8Array, crc: number): boolean => {
-    const spec = CHIP_SPECS.find((s) => s.size === data.byteLength && s.crc === crc);
+    const spec = specOf(data.byteLength, crc);
     if (!spec) return false;
     matched.add(spec.id);
     if (!pool[spec.id]) {
@@ -383,6 +471,13 @@ export async function importRomBuffers(
     if (isZip) {
       try {
         const res = await unzipDetailed(bytes, CHIP_SIZES);
+        if (res.entries.some((e) => unsupported(e.data.byteLength, e.crc))) {
+          const ids = new Set(res.entries.map((e) => specOf(e.data.byteLength, e.crc)?.id));
+          if (!GAME_SETS.pacnpal.some((set) => set.every((id) => ids.has(id)))) {
+            errors.push(notSupported(f.name));
+            continue;
+          }
+        }
         let hits = 0;
         for (const e of res.entries) if (matchOne(e.data, e.crc)) hits++;
         if (hits === 0) {
@@ -393,8 +488,11 @@ export async function importRomBuffers(
       } catch (err) {
         errors.push(`${f.name}: ${err instanceof Error ? err.message : 'could not read ZIP'}`);
       }
-    } else if (!matchOne(bytes, crc32(bytes))) {
-      unmatchedFiles.push(f.name);
+    } else {
+      const crc = crc32(bytes);
+      if (matchOne(bytes, crc)) continue;
+      if (unsupported(bytes.byteLength, crc)) errors.push(notSupported(f.name));
+      else unmatchedFiles.push(f.name);
     }
   }
 

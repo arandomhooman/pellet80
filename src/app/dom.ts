@@ -4,6 +4,8 @@ const button = (id: string) => byId<HTMLButtonElement>(id);
 
 export const canvas = byId<HTMLCanvasElement>('screen');
 export const ctx = canvas.getContext('2d', { alpha: false })!;
+/** The canvas's box: the CRT shader's canvas (src/app/crt.ts) and the scanline overlay lie over it. */
+export const stageEl = byId('stage');
 
 // ---- the bar and the D-pad
 export const barEl = byId('bar');
@@ -20,6 +22,8 @@ export const muteBtn = button('muteBtn');
 export const pauseBtn = button('pauseBtn');
 export const padEl = byId('pad');
 export const dpadEl = padEl.querySelector<HTMLElement>('.dpad');
+/** The game's button, beside the D-pad (shown for a machine with features.button). */
+export const fireEl = byId('fire');
 export const toastEl = byId('toast');
 
 // ---- the screens that cover the game

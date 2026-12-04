@@ -4,22 +4,20 @@
 //
 // What a frame does lives in src/app/frame.ts and is handed in by main.ts. That keeps this module below the layout
 // and bar code, which ask for frames and are in turn used by the frame.
-import { FRAME_T } from '../board/board.ts';
-import type { Machine } from '../board/machine.ts';
+import type { Machine } from '../machine.ts';
 import { overlayOpen } from './dom.ts';
 import { session } from './state.ts';
-
-/** One video frame in ms: 50,688 T at 3.072 MHz (60.606 Hz). */
-const STEP = (1000 * FRAME_T) / 3_072_000;
 
 export interface FrameWork {
   /** Run the board for one video frame, and act on what happened in it. */
   step(m: Machine): void;
+  /** Run this display frame's share of a hidden run (session.hiddenLeft), instead of the board's own frames. */
+  hidden(m: Machine): void;
   /** Once per display frame, after the steps it owed (none while paused): bring the page up to date. */
   present(m: Machine, now: number): void;
 }
 
-let work: FrameWork = { step() {}, present() {} };
+let work: FrameWork = { step() {}, hidden() {}, present() {} };
 /** Board time owed, in ms. */
 let acc = 0;
 let last = performance.now();
@@ -62,10 +60,13 @@ function displayFrame(now: number) {
     }
     if (session.paused) {
       acc = 0;
+    } else if (session.hiddenLeft > 0) {
+      acc = 0;
+      work.hidden(m);
     } else {
       acc += dt;
-      while (acc >= STEP) {
-        acc -= STEP;
+      while (acc >= m.frameMs) {
+        acc -= m.frameMs;
         work.step(m);
       }
     }

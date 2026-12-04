@@ -1,9 +1,10 @@
 // What the app keeps for each game across launches: its high score (SAVE HIGH SCORE) and one game in progress
-// (RESUME LEVEL).
+// (RESUME LEVEL), one per version of Super Pac-Man.
 import { mergeHigh, parseHigh } from '../highscore.ts';
-import type { MachineSnapshot } from '../board/machine.ts';
-import { EXPECTED_VIEW_CRC, type GameKind } from '../board/romset.ts';
-import { session, settings } from './state.ts';
+import { expectedRomCrc, isSnapshotOf } from '../games.ts';
+import type { GameKind } from '../machine.ts';
+import { SUPERPAC_PROGRAM_CRC } from '../mappy/romset.ts';
+import { chipPool, session, settings } from './state.ts';
 import { store } from './storage.ts';
 
 /** Per game: the storage keys of its high score and its saved game. Existing installs hold their scores and saves
@@ -12,19 +13,27 @@ const KEYS: Record<GameKind, { high: string; save: string }> = {
   pacman: { high: 'high', save: 'pac.resume' },
   mspac: { high: 'mspac.high', save: 'mspac.resume' },
   pacplus: { high: 'pacplus.high', save: 'pacplus.resume' },
+  superpac: { high: 'superpac.high', save: 'superpac.resume' },
+  pacnpal: { high: 'pacnpal.high', save: 'pacnpal.resume' },
 };
 
+/** Super Pac-Man's Midway version keeps its saved game under a key of its own; the Namco version keeps the game's.
+ *  The high score stays one for the game: both versions are the same game, with the same scoring and switches. */
+const MIDWAY_SAVE = 'superpac.midway.resume';
+
 // ---- SAVE HIGH SCORE (app option): OFF = like the board, whose RAM forgets the high score at power-off and on a
-// reset; ON = kept per game and put back on the board's first attract frame after each reset. The stored value only
-// grows (src/highscore.ts).
+// reset (the stored one is neither read nor written, and stays for when it is ON again); ON = kept per game and put
+// back on the board's first attract frame after each reset. The stored value only grows (src/highscore.ts).
 
-export const storedHigh = (kind: GameKind): number => parseHigh(store.get(KEYS[kind].high));
+export const storedHigh = (kind: GameKind): number => parseHigh(store.get(KEYS[kind].high), kind);
 
-/** Store the running board's high score, if it beats the stored one. */
+/** Store the running board's high score, if it beats the stored one. Not the score the program itself starts with
+ *  (Super Pac-Man's follows its BONUS LIFE and LIVES switches: 30,000, 40,000 or none): nobody scored that, and
+ *  stored, it would stay on the row after the switches change. */
 export function saveHigh() {
   const m = session.machine;
-  if (!m || !m.booted || !settings.saveHigh) return;
-  const kind = m.board.kind;
+  if (!m || !m.booted || !settings.saveHigh || m.high === m.defaultHigh) return;
+  const kind = m.kind;
   store.set(KEYS[kind].high, String(mergeHigh(storedHigh(kind), m.high)));
 }
 
@@ -34,14 +43,15 @@ export function clearStoredHigh(kind: GameKind) {
 }
 
 // ---- RESUME LEVEL (app option): the whole machine (CPU, RAM, latches) as a snapshot, saved on pause / hide / QUIT
-// and every few seconds of play, dropped at GAME OVER, so CONT returns to the exact frame. One per game, tied to
-// that program image's CRC.
+// and every few seconds of play, dropped at GAME OVER, so CONT returns to the exact frame. One per game and program
+// version, tied to that program image's CRC.
 
 interface SavedGame {
   v: 1;
   rom: number;
   level: number;
-  snap: MachineSnapshot;
+  /** The machine's snapshot: its own data, which it checks when CONT restores it. */
+  snap: unknown;
   /** Set by RESET HIGH SCORE: the high score in the snapshot no longer counts. */
   noHigh?: true;
 }
@@ -49,21 +59,29 @@ interface SavedGame {
 /** The running game's save, read from storage once per power-on (undefined: not read yet). */
 let cache: SavedGame | null | undefined;
 
-const readSave = (kind: GameKind) => JSON.parse(store.get(KEYS[kind].save) ?? 'null') as SavedGame | null;
+const readSave = (key: string) => JSON.parse(store.get(key) ?? 'null') as SavedGame | null;
+
+/** The key of `kind`'s saved game for the program image with this CRC. */
+const saveKey = (kind: GameKind, rom: number): string =>
+  kind === 'superpac' && rom === SUPERPAC_PROGRAM_CRC.midway ? MIDWAY_SAVE : KEYS[kind].save;
+
+/** Every key a saved game of `kind` is kept under. */
+const saveKeys = (kind: GameKind): string[] =>
+  kind === 'superpac' ? [KEYS.superpac.save, MIDWAY_SAVE] : [KEYS[kind].save];
 
 /** A save of `kind`'s game in the shape this app writes, at a real level, of a program image `romOk` accepts. */
 const validSave = (v: SavedGame | null, kind: GameKind, romOk: (rom: unknown) => boolean): v is SavedGame =>
-  !!v && v.v === 1 && romOk(v.rom) && v.snap?.board?.kind === kind && Number.isInteger(v.level) && v.level > 0;
+  !!v && v.v === 1 && romOk(v.rom) && isSnapshotOf(kind, v.snap) && Number.isInteger(v.level) && v.level > 0;
 
 /** The saved game CONT would continue, or null. */
 export function savedGame(): SavedGame | null {
   const m = session.machine;
   if (!settings.resume || !m) return null;
   if (cache === undefined) {
-    const kind = m.board.kind;
+    const kind = m.kind;
     try {
-      const v = readSave(kind);
-      cache = validSave(v, kind, (rom) => rom === session.romCrc) ? v : null;
+      const v = readSave(saveKey(kind, m.romCrc));
+      cache = validSave(v, kind, (rom) => rom === m.romCrc) ? v : null;
     } catch {
       cache = null;
     }
@@ -72,12 +90,13 @@ export function savedGame(): SavedGame | null {
 }
 
 /** The level of `kind`'s saved game, for the picker (0: none). No board is running there, so the save's program
- *  image is checked against the expected CRC of the game's ROM set (Pac-Man Plus lists none: any CRC passes). */
+ *  image is checked against the CRC of the program the game would run (Pac-Man Plus lists none: any CRC passes; a
+ *  game with two versions runs the one the settings pick). */
 export function savedLevelFor(kind: GameKind): number {
   if (!settings.resume) return 0;
   try {
-    const v = readSave(kind);
-    const expected = EXPECTED_VIEW_CRC[kind];
+    const expected = expectedRomCrc(kind, settings, chipPool);
+    const v = readSave(saveKey(kind, expected));
     const romOk = (rom: unknown) =>
       expected ? rom === expected : typeof rom === 'number' && Number.isInteger(rom) && rom !== 0;
     return validSave(v, kind, romOk) ? v.level : 0;
@@ -86,28 +105,38 @@ export function savedLevelFor(kind: GameKind): number {
   }
 }
 
-/** Save the game being played. Only in play proper: the start tune may have no level yet. */
+/** Save the game being played. Only in play proper: the start tune may have no level yet. Not from TEST on until the
+ *  board's next boot (session.testSession): even a frame of TEST makes the program reset, Pac & Pal's up to 26
+ *  frames later, and until then it still reports the game in play; a snapshot from then would continue into the
+ *  self-test. This covers the autosave, pause, QUIT, Back and the page closing alike. */
 export function saveGame() {
   const m = session.machine;
-  if (!m || !m.playing || !settings.resume) return;
-  const save: SavedGame = { v: 1, rom: session.romCrc, level: m.level, snap: m.snapshot() };
-  store.set(KEYS[m.board.kind].save, JSON.stringify(save));
-  cache = save;
+  if (!m || !m.playing || !settings.resume || session.testSession) return;
+  const save: SavedGame = { v: 1, rom: m.romCrc, level: m.level, snap: m.snapshot() };
+  const key = saveKey(m.kind, m.romCrc), json = JSON.stringify(save);
+  store.set(key, json);
+  // a write that storage refuses (full) is dropped without a word and leaves what was there: the save CONT would
+  // use is then whatever is stored (an earlier save of this game, or none), which QUIT must not call this one
+  cache = store.get(key) === json ? save : undefined;
 }
 
-/** RESET HIGH SCORE: the saved game's snapshot still holds the old high score. Mark the save so that CONT does not
- *  put it back; CONT then counts only the save's own scores. */
+/** RESET HIGH SCORE: the saved games' snapshots still hold the old high score. Mark each of the game's saves (both
+ *  versions' for Super Pac-Man, whose high score is one) so that CONT does not put it back; CONT then counts only
+ *  the save's own scores. */
 export function dropSavedHigh(kind: GameKind) {
-  try {
-    const v = readSave(kind);
-    if (v) store.set(KEYS[kind].save, JSON.stringify({ ...v, noHigh: true }));
-  } catch { /* unreadable: no save CONT would use */ }
-  if (cache && session.machine?.board.kind === kind) cache = { ...cache, noHigh: true };
+  for (const key of saveKeys(kind)) {
+    try {
+      const v = readSave(key);
+      if (v) store.set(key, JSON.stringify({ ...v, noHigh: true }));
+    } catch { /* unreadable: no save CONT would use */ }
+  }
+  if (cache && session.machine?.kind === kind) cache = { ...cache, noHigh: true };
 }
 
+/** Drop the running program's saved game (the game's other version keeps its own). */
 export function dropSave() {
   const m = session.machine;
-  if (m) store.del(KEYS[m.board.kind].save);
+  if (m) store.del(saveKey(m.kind, m.romCrc));
   cache = null;
 }
 

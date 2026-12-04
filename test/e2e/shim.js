@@ -7,9 +7,14 @@
 //   frame per tick.
 // - Stubs: navigator.vibrate, navigator.getGamepads (one controllable pad), document.hidden / visibilityState,
 //   window.AndroidApp (the MainActivity bridge), and optionally AudioContext / AudioWorkletNode (opts.fakeAudio).
-// - Logs: vibrate patterns, bridge calls, localStorage writes, WSG frames posted to the audio worklet, the sound
-//   driver's method calls (dev builds expose window.sound), uncaught errors, and a per-tick hash of the board's RAM
-//   (dev builds expose window.machine).
+// - Logs: vibrate patterns, bridge calls, localStorage writes, WSG and 15XX frames posted to the audio worklet, the
+//   sound driver's method calls (dev builds expose window.sound), uncaught errors, and a per-tick hash of the board's
+//   RAM (dev builds expose window.machine).
+//
+// Two boards: the Pac-Man board's machine has board.mem (the Z80's 64 KB); the Super Pac-Man board's has board.ram
+// (the main CPU's RAM 0x0000-0x1FFF) and board.snd (the 15XX and shared RAM, main CPU 0x4000-0x43FF). Everything
+// recorded for a Pac-Man board game is exactly what this shim recorded before it knew the second board, since the
+// same shim runs against older builds: the second board only adds what is recorded for its own games.
 (() => {
   const opts = Object.assign({ fakeAudio: false, logEvents: false }, window.__E2E_OPTS || {});
   const native = {
@@ -71,6 +76,13 @@
   const ramHashes = [];
   let ramRolling = 2166136261;
   const pokes = [];   // { addr, or, set } applied after the next board frame
+  /** The board's memory byte at a main CPU address, as [array, index]: the Pac-Man board's whole 64 KB, or the Super
+   *  Pac-Man board's RAM (0x0000-0x1FFF) and its 15XX and shared RAM (0x4000-0x43FF). */
+  const cell = (b, addr) => (b.mem ? [b.mem, addr]
+    : addr < 0x2000 ? [b.ram, addr] : addr >= 0x4000 && addr < 0x4400 ? [b.snd, addr - 0x4000] : [null, 0]);
+  /** __e2e.watchBoot(): the machine's snapshot on the frame it boots, before the app acts on the boot (onBoot puts the
+   *  kept high score back), as JSON. */
+  let bootWatch = false, bootSnap = null;
   let wrapped = null;
   const wrapMachine = () => {
     const m = window.machine;
@@ -80,11 +92,16 @@
     m.frame = () => {
       frame();
       if (pokes.length) {
-        const mem = m.board.mem;
         for (const p of pokes.splice(0)) {
-          if (p.set !== undefined) mem[p.addr] = p.set; else mem[p.addr] |= p.or;
+          const [mem, i] = cell(m.board, p.addr);
+          if (mem) { if (p.set !== undefined) mem[i] = p.set; else mem[i] |= p.or; }
           push('sound', { call: 'poke', args: [p.addr, p.set ?? p.or] });
         }
+      }
+      // where a hidden run ends: the settled frame (a build without `settled` ends it on the boot frame)
+      if (bootWatch && m.justBooted && (m.settled ?? true)) {
+        bootWatch = false;
+        bootSnap = JSON.stringify(m.snapshot());
       }
     };
   };
@@ -92,7 +109,8 @@
     const m = window.machine;
     if (!m) { ramHashes.push(0); return; }
     wrapMachine();
-    const h = fnv(2166136261, m.board.mem.subarray(0x4000, 0x5000));
+    const b = m.board;
+    const h = b.mem ? fnv(2166136261, b.mem.subarray(0x4000, 0x5000)) : fnv(fnv(2166136261, b.ram), b.snd);
     ramHashes.push(h);
     ramRolling = Math.imul(ramRolling ^ h, 16777619) >>> 0;
   };
@@ -146,12 +164,23 @@
     return lsDel.call(this, k);
   };
 
-  // WSG frames posted to the worklet: real or fake, any MessagePort carrying 9-integer tuples
+  // WSG frames posted to the worklet: real or fake, any MessagePort carrying 9-integer tuples. The 15XX's frames are
+  // Uint32Arrays (registers, then the frame's register writes) and its set-up is { type: 'n15xx', waves }; they are
+  // counted apart, and observe() reports them only once one has been seen.
   const wsg = { frames: 0, hash: 2166136261, flushes: 0, waves: 0, other: 0 };
+  const n15xx = { frames: 0, hash: 2166136261, words: 0, setups: 0, seen: false };
   const recordPortMessage = (m) => {
     if (Array.isArray(m) && m.length === 9) {
       wsg.frames++;
       for (const v of m) wsg.hash = Math.imul(wsg.hash ^ (v & 0xffff), 16777619) >>> 0;
+    } else if (m instanceof Uint32Array) {
+      n15xx.seen = true;
+      n15xx.frames++;
+      n15xx.words += m.length;
+      for (const v of m) n15xx.hash = Math.imul(n15xx.hash ^ v, 16777619) >>> 0;
+    } else if (m && m.type === 'n15xx') {
+      n15xx.seen = true;
+      n15xx.setups++;
     } else if (m === 'flush') wsg.flushes++;
     else if (m && m.type === 'waves') wsg.waves++;
     else wsg.other++;
@@ -172,7 +201,11 @@
     window.AudioContext = FakeAudioContext;
     window.webkitAudioContext = FakeAudioContext;
     window.AudioWorkletNode = class {
-      constructor(ctx, name, o) { this.port = { postMessage: recordPortMessage }; if (o?.processorOptions?.waves) wsg.waves++; }
+      constructor(ctx, name, o) {
+        this.port = { postMessage: recordPortMessage };
+        if (o?.processorOptions?.waves) wsg.waves++;
+        if (o?.processorOptions?.n15xx) { n15xx.seen = true; n15xx.setups++; }
+      }
       connect() {} disconnect() {}
     };
   } else {
@@ -181,8 +214,8 @@
   }
 
   // dev builds: the app does Object.assign(window, { sound }); wrap the driver's methods as it arrives
-  const SOUND_METHODS = ['unlock', 'setMuted', 'setVolume', 'setWaves', 'openStream', 'flushStream', 'stopAll',
-    'suspend', 'resume', 'setHidden'];
+  const SOUND_METHODS = ['unlock', 'setMuted', 'setVolume', 'setWaves', 'set15xx', 'openStream', 'flushStream',
+    'stopAll', 'suspend', 'resume', 'setHidden'];
   let soundObj;
   Object.defineProperty(window, 'sound', {
     configurable: true,
@@ -193,7 +226,7 @@
         if (typeof s[k] !== 'function') continue;
         const f = s[k].bind(s);
         s[k] = (...a) => {
-          const args = k === 'setWaves' ? [a[0]?.length] : k === 'openStream' ? [] : a;
+          const args = k === 'setWaves' || k === 'set15xx' ? [a[0]?.length] : k === 'openStream' ? [] : a;
           const last = log.sound[log.sound.length - 1];
           // collapse runs of the same call on the same tick (unlock fires from several listeners per input)
           if (last && last.tick === tick && last.call === k && JSON.stringify(last.args) === JSON.stringify(args)) last.n = (last.n || 1) + 1;
@@ -238,6 +271,12 @@
     }
     const dpad = $('.dpad');
     const status = $('#byoStatus');
+    const fire = $('#fire');
+    // the game's button, for a game that has one (none of the Pac-Man board's games: their records stay as they were)
+    const fireSeen = fire && !fire.hidden ? {
+      fire: { rect: rect(fire), on: fire.classList.contains('on'), text: fire.textContent, aria: fire.getAttribute('aria-label'),
+        parent: fire.parentElement && (fire.parentElement.id || fire.parentElement.nodeName), side: document.body.dataset.fire || null },
+    } : {};
     return {
       body: { cls: document.body.className, phase: document.body.dataset.phase, bar: document.body.dataset.bar, pad: document.body.dataset.pad },
       bar,
@@ -253,6 +292,7 @@
       fallback: !!$('#wvFallback'),
       dpad: dpad ? { s: dpad.style.getPropertyValue('--s'), on: Array.from(dpad.querySelectorAll('.btn.on')).map((b) => b.dataset.dir), rect: rect(dpad) } : null,
       layout: { canvas: rect($('#screen')), bar: rect($('#bar')), pad: rect($('#pad')), stage: rect($('#stage')), barH: $('#bar').offsetHeight },
+      ...fireSeen,
     };
   }
   function observeCanvas() {
@@ -281,6 +321,18 @@
     const m = window.machine;
     if (!m) return null;
     const b = m.board;
+    if (!b.mem) {
+      // the Super Pac-Man board: both CPUs, the RAM and the 15XX / shared RAM, the I/O chips, the latch
+      return {
+        kind: m.kind, version: m.version, booted: m.booted, inGame: m.inGame, playing: m.playing, inMaze: m.inMaze,
+        credits: m.credits, level: m.level, lives: m.lives, players: m.players, player: m.player, scores: m.scores,
+        high: m.high, flip: m.flip, lamps: m.lamps, ram: fnv(2166136261, b.ram), snd: fnv(2166136261, b.snd),
+        main: b.main.state(), sub: b.sub.state(), latch: b.latch, soundEnable: b.soundEnable,
+        io: b.io.map((c) => ({ ram: Array.from(c.ram), credits: c.credits })), frames: b.frames, resets: b.resets,
+        dir: m.dir, button: m.button, service: m.service, skipping: m.skipping,
+        freeze: m.kind === 'superpac' && (b.inputs.dsw1 & 0x80) === 0,
+      };
+    }
     return {
       kind: b.kind, booted: m.booted, inGame: m.inGame, playing: m.playing, inMaze: m.inMaze, mode: m.mode,
       credits: m.credits, level: m.level, lives: m.lives, players: m.players, scores: m.scores, high: m.high,
@@ -327,7 +379,36 @@
         wsg: { ...wsg }, ramRolling,
         logs: { vib: log.vib.splice(0), bridge: log.bridge.splice(0), ls: log.ls.splice(0), sound: log.sound.splice(0), events: log.events.splice(0), errors: log.errors.splice(0) },
       };
+      if (n15xx.seen) o.n15xx = { frames: n15xx.frames, hash: n15xx.hash, words: n15xx.words, setups: n15xx.setups };
       return o;
+    },
+    /** Record the machine's snapshot on the next frame it boots on, before the app acts on it (bootSnapshot()). */
+    watchBoot() { bootWatch = true; bootSnap = null; return true; },
+    bootSnapshot() { return bootSnap; },
+    /** Where the one-call power-on of the machine ends: its snapshot right after powerOn(true) (QUIT), or after the
+     *  frames a skipped self-test runs, with the service switch off and the other switches as they stand ('skip').
+     *  The machine is put back as it was before, so the walk goes on from where it is. */
+    bootReference(mode) {
+      const m = window.machine;
+      if (!m) return null;
+      const before = m.snapshot();
+      const keep = { dir: m.dir, button: m.button, service: m.service, rack: m.rack };
+      if (mode === 'skip') {
+        for (let k = 0; k < 1200 && !(m.settled ?? m.booted); k++) { m.service = false; m.frame(); }
+      } else {
+        m.powerOn(true);
+      }
+      const ref = JSON.stringify(m.snapshot());
+      m.restore(before);
+      Object.assign(m, keep);
+      return ref;
+    },
+    /** Every pixel of the canvas is black. */
+    canvasBlack() {
+      const c = document.getElementById('screen');
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      for (let i = 0; i < d.length; i += 4) if (d[i] | d[i + 1] | d[i + 2]) return false;
+      return true;
     },
     ramHashes(from = 0) { return ramHashes.slice(from); },
     async idb() {

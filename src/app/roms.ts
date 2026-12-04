@@ -2,14 +2,14 @@
 // the MANAGE ROMS screen that lists what is stored and removes it.
 import { Confirm } from '../ui.ts';
 import {
-  ALL_GAMES, BASE_CHIPS, CHIP_SPECS, EXCLUSIVE_CHIPS, GAME_CHIPS, PROM_CHIPS,
-  hasAnyGameChips, importRomBuffers, isGameReady, missingChips,
-  type ChipId, type ChipPool, type GameKind,
+  CHIP_SPECS, hasAnyGameChips, importRomBuffers, missingChips, neededChips, type ChipId, type ChipPool,
 } from '../board/romset.ts';
 import { STORE_TIMEOUT_MS, clearAllRoms, loadChipPool, removeGameRoms, saveChipPool } from '../board/romstore.ts';
+import { ALL_GAMES, type GameKind } from '../machine.ts';
+import { importStatus, versionsReady, type Tone } from '../romtext.ts';
 import { byoStatusEl, importBtn, make, manageBtn, romInput, romsEl } from './dom.ts';
 import { updateGestureExclusion } from './layout.ts';
-import { gameLabel, syncPickerUi } from './picker.ts';
+import { gameClass, gameLabel, syncPickerUi } from './picker.ts';
 import { chipPool, session } from './state.ts';
 
 const MAX_ROM_FILE_BYTES = 32 * 1024 * 1024;
@@ -17,16 +17,29 @@ const MAX_ROM_TOTAL_BYTES = 128 * 1024 * 1024;
 const MAX_ROM_FILES = 64;
 
 // ---- the status line under the import button (repeated on the MANAGE ROMS screen)
-type Tone = '' | 'ok' | 'warn' | 'err';
 let statusText: string | null = null;
 let statusTone: Tone = '';
+/** A file name in the status text, kept whole when the line wraps. */
+let statusFile: string | null = null;
 
-function setStatus(text: string | null, tone: Tone = '') {
+function setStatus(text: string | null, tone: Tone = '', file: string | null = null) {
   statusText = text;
   statusTone = tone;
+  statusFile = file;
   byoStatusEl.hidden = !text;
   byoStatusEl.className = tone;
-  byoStatusEl.textContent = text ?? '';
+  fillStatus(byoStatusEl, text ?? '');
+}
+
+/** Put the status text in `el`, the file name in it in a `.whole` span (src/style.css) so that a wrap moves the name
+ *  to the next line rather than breaking it at a hyphen; a name longer than the line still wraps. */
+function fillStatus(el: HTMLElement, text: string) {
+  const at = statusFile ? text.lastIndexOf(statusFile) : -1;
+  if (!statusFile || at < 0) {
+    el.textContent = text;
+    return;
+  }
+  el.replaceChildren(text.slice(0, at), make('span', 'whole', statusFile), text.slice(at + statusFile.length));
 }
 
 const errorText = (err: unknown, fallback: string): string =>
@@ -80,38 +93,16 @@ export function loadStoredRoms(patienceMs: number): Promise<void> {
 }
 
 // ---- import
-/** What to import next after chips were added but no game became ready: the hint names the game closest to
- *  running and the zip, or the chips, it still lacks. */
-function missingHint(): string {
-  const plusPart = !isGameReady('pacplus', chipPool) && hasAnyGameChips('pacplus', chipPool);
-  const msPart = !isGameReady('mspac', chipPool) && hasAnyGameChips('mspac', chipPool);
-  const pacPart = !isGameReady('pacman', chipPool) && GAME_CHIPS.pacman.some((c) => !!chipPool[c]);
-  const target: GameKind = plusPart && !pacPart && !msPart ? 'pacplus' : msPart && !pacPart ? 'mspac' : 'pacman';
-  const missing = missingChips(target, chipPool);
-  const labels = missing.map((m) => m.label);
-  if (missing.every((m) => PROM_CHIPS.includes(m.id))) {
-    return target === 'pacplus'
-      ? `NEED SOUND PROM FROM pacman.zip / puckman.zip (${labels.join(', ')})`
-      : `NEED PROMS FROM puckman.zip (${labels.join(', ')})`;
-  }
-  const hasOwnChips = EXCLUSIVE_CHIPS.mspac.every((c) => !!chipPool[c]);
-  if (target === 'mspac' && hasOwnChips && missing.every((m) => BASE_CHIPS.includes(m.id))) {
-    return 'ALSO IMPORT pacman.zip FOR BASE ROMS';
-  }
-  const names = labels.slice(0, 4).join(', ') + (missing.length > 4 ? ', ...' : '');
-  return `${gameLabel(target)} MISSING: ${names}`;
-}
-
 /** Import the chosen files. They are matched into a copy of the chip pool first; only the new chips found go into
  *  the pool and the device store, so a REMOVE or CLEAR ALL confirmed while the files were read stands. The status
- *  line then says what happened. */
+ *  line then says what happened (src/romtext.ts). */
 async function importRomFiles(files: FileList | null) {
   if (!files || !files.length) return;
   setStatus('CHECKING ROMS...', '');
   if (!romsEl.hidden) renderRomsScreen();
   try {
+    const before: ChipPool = { ...chipPool };
     const staged: ChipPool = { ...chipPool };
-    const readyBefore = ALL_GAMES.filter((k) => isGameReady(k, staged));
     const added = new Set<ChipId>();
     const matched = new Set<string>();
     const unmatchedFiles: string[] = [];
@@ -136,35 +127,20 @@ async function importRomFiles(files: FileList | null) {
       unmatchedFiles.push(...one.unmatchedFiles);
       errors.push(...one.errors);
     }
-    let saveWarn = '';
+    let saveError: string | null = null;
     if (added.size) {
       for (const id of added) chipPool[id] = staged[id];
       try {
         await saveChipPool(chipPool);
       } catch (err) {
-        saveWarn = ` · COULD NOT SAVE TO DEVICE (${err instanceof Error ? err.message : 'storage error'})`;
+        saveError = err instanceof Error ? err.message : 'storage error';
       }
     }
-    const issueNote = errors.length ? ` · ${errors[0].toUpperCase()}`
-      : unmatchedFiles.length ? ` · IGNORED ${unmatchedFiles[0]}`
-      : '';
-    // from the pool, not `staged`: stored ROMs that arrived meanwhile count, removed ones do not
-    const newlyReady = ALL_GAMES.filter((k) => isGameReady(k, chipPool) && !readyBefore.includes(k) &&
-      GAME_CHIPS[k].some((id) => added.has(id)));
-    if (newlyReady.length) {
-      const names = newlyReady.map(gameLabel).join(' & ');
-      setStatus(`LOADED ${names}! TAP TO PLAY${issueNote}${saveWarn}`, saveWarn ? 'warn' : 'ok');
-    } else if (added.size) {
-      setStatus(`SAVED ${added.size} CHIPS · ${missingHint()}${issueNote}${saveWarn}`, 'warn');
-    } else if (matched.size) {
-      setStatus(`ROMS ALREADY LOADED${issueNote}`, issueNote ? 'warn' : 'ok');
-    } else if (errors.length) {
-      setStatus(errors[0].toUpperCase(), 'err');
-    } else if (unmatchedFiles.length) {
-      setStatus(`NO MATCHING MAME ROMS IN ${unmatchedFiles[0]}`, 'err');
-    } else {
-      setStatus('NO FILES IMPORTED', 'err');
-    }
+    // after: the pool, not `staged`, so stored ROMs that arrived meanwhile count and removed ones do not
+    const { text, tone } = importStatus(
+      { before, after: chipPool, added, matched: matched.size, errors, unmatchedFiles, saveError },
+    );
+    setStatus(text, tone, unmatchedFiles[0] ?? null);
   } catch (err) {
     setStatus(errorText(err, 'IMPORT FAILED'), 'err');
   } finally {
@@ -174,6 +150,7 @@ async function importRomFiles(files: FileList | null) {
 }
 
 // ---- the MANAGE ROMS screen
+
 /** Two-step confirm of REMOVE (keyed by game) and CLEAR ALL, and the timer that redraws the screen when it lapses. */
 const removeConfirm = new Confirm(3000);
 let removeConfirmTimer = 0;
@@ -233,18 +210,24 @@ function removeButton(
   return button;
 }
 
-/** One game's card: how many of its chips are stored, which are missing, and REMOVE once it has any of its own. */
+/** One game's card: how many of its chips are stored (of the chip set closest to complete), which versions are
+ *  complete for a game that has two, which chips are missing, and REMOVE once it has any of its own. REMOVE drops
+ *  every version, and its confirm says so when there are two. */
 function gameCard(kind: GameKind, now: number): HTMLElement {
   const card = make('div', 'rom-card'), head = make('div', 'rom-head');
-  const need = GAME_CHIPS[kind], have = need.filter((c) => !!chipPool[c]).length;
+  const need = neededChips(kind, chipPool), have = need.filter((c) => !!chipPool[c]).length;
   const ready = have === need.length, partial = !ready && have > 0;
-  const titleClass = kind === 'mspac' ? 'ms' : kind === 'pacplus' ? 'plus' : 'pac';
   const count = `${have}/${need.length}`;
   head.append(
-    make('span', `rom-title ${titleClass}`, gameLabel(kind)),
+    make('span', `rom-title ${gameClass(kind)}`, gameLabel(kind)),
     make('span', `rom-state ${ready ? 'ok' : partial ? 'part' : ''}`, ready ? `READY (${count})` : count),
   );
   card.append(head);
+  const versions = versionsReady(kind, chipPool);
+  if (versions.length) {
+    const text = versions.length > 1 ? `${versions.join(' AND ')} VERSIONS` : `${versions[0]} VERSION`;
+    card.append(make('p', 'rom-ver', text));
+  }
   if (!ready) {
     const missing = missingChips(kind, chipPool).map((m) => m.label).join(', ');
     card.append(make('p', 'rom-miss', `NEED: ${missing}`));
@@ -253,11 +236,12 @@ function gameCard(kind: GameKind, now: number): HTMLElement {
     const actions = make('div', 'rom-actions');
     const remove = async () => {
       await removeGameRoms(kind, chipPool);
-      if (session.machine?.board.kind === kind) session.machine = null;
+      if (session.machine?.kind === kind) session.machine = null;
       setStatus(`REMOVED ${gameLabel(kind)} ROMS`, '');
     };
+    const armedLabel = versions.length > 1 ? 'REMOVE BOTH VERSIONS?' : 'REMOVE?';
     actions.append(removeButton(
-      { key: kind, cls: 'danger', label: 'REMOVE', armedLabel: 'REMOVE?', failText: 'REMOVE FAILED', remove },
+      { key: kind, cls: 'danger', label: 'REMOVE', armedLabel, failText: 'REMOVE FAILED', remove },
       now,
     ));
     card.append(actions);
@@ -267,7 +251,11 @@ function gameCard(kind: GameKind, now: number): HTMLElement {
 
 function renderRomsScreen() {
   romsEl.replaceChildren(make('h1', '', 'MANAGE ROMS'));
-  if (statusText) romsEl.append(make('p', `rom-status${statusTone ? ' ' + statusTone : ''}`, statusText));
+  if (statusText) {
+    const status = make('p', `rom-status${statusTone ? ' ' + statusTone : ''}`);
+    fillStatus(status, statusText);
+    romsEl.append(status);
+  }
   const now = performance.now();
   for (const kind of ALL_GAMES) romsEl.append(gameCard(kind, now));
 

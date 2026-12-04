@@ -1,13 +1,13 @@
 // The app in its window: pausing and saving when it is hidden, loses focus or is closed, and Android's Back button.
 import { backAction } from '../ui.ts';
-import { setPaused } from './cabinet.ts';
+import { holdSoundForFocus, releaseSoundHold, setPaused } from './cabinet.ts';
 import { ensureLoop, restartClock } from './clock.ts';
 import { byoHelpEl, pickerEl, romsEl, settingsEl } from './dom.ts';
 import { setByoHelp, showPicker } from './picker.ts';
 import { closeRoms } from './roms.ts';
 import { saveGame, saveHigh } from './saves.ts';
 import { closeSettings } from './settings-screen.ts';
-import { sound, uiState } from './state.ts';
+import { releaseHeld, session, sound, uiState } from './state.ts';
 
 /** Back closes the topmost thing: MANAGE ROMS, the picker's help, SETTINGS; from a title screen or the power-on
  *  self-test it goes to the game picker; in play it pauses. Returns false when there is nothing left to close (the
@@ -42,15 +42,29 @@ export function handleBack(): boolean {
   }
 }
 
+/** The window lost focus (the notification shade, a call, another app), or the headphones were unplugged: pause a
+ *  running game, and let go of what is held, whose release may never arrive. A title screen and the self-test cannot
+ *  pause: their sound is held instead (src/app/cabinet.ts), so that a demo's or the sound test's does not play on. */
+function lostFocus() {
+  releaseHeld();
+  setPaused(true);
+  holdSoundForFocus();
+}
+
 export function wireLifecycle() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      releaseHeld();
       setPaused(true);   // also saves the game (RESUME LEVEL)
       saveHigh();
       sound.setHidden(true);
     } else {
       restartClock();
       sound.setHidden(false);
+      releaseSoundHold();   // the focus may have come back while the page was still hidden, where nothing resumes
+      // draw the picture once more: the CRT shader's canvas keeps no drawing buffer, and a WebView may have dropped
+      // what it showed while the app was in the background; a paused game would not draw again by itself
+      session.dirty = true;
       ensureLoop();
     }
   });
@@ -58,8 +72,14 @@ export function wireLifecycle() {
     saveHigh();
     saveGame();
   });
-  addEventListener('blur', () => setPaused(true));   // the window lost focus: pause a running game
-  // MainActivity calls these: on focus loss or unplugged headphones, and for the Back button
-  window.__pellet80Blur = () => setPaused(true);
+  addEventListener('blur', lostFocus);
+  // the held sound goes on when the focus is back, and at a touch or a key (unplugged headphones take no focus
+  // away); a gamepad's coin, start and stick release it in src/app/cabinet.ts and controls.ts
+  addEventListener('focus', releaseSoundHold);
+  addEventListener('pointerdown', releaseSoundHold, true);
+  addEventListener('keydown', releaseSoundHold, true);
+  // MainActivity calls these: on focus loss or unplugged headphones, when the focus is back, and for the Back button
+  window.__pellet80Blur = lostFocus;
+  window.__pellet80Focus = releaseSoundHold;
   window.__pellet80Back = handleBack;
 }

@@ -54,6 +54,7 @@ export interface GamepadHandlers {
   onStart2?: () => void;
   onStart2Release?: () => void;
   onPrimary?: () => void;
+  onPrimaryRelease?: () => void;
   onBack?: () => void;
 }
 
@@ -73,6 +74,7 @@ export function setupGamepad(h: GamepadHandlers) {
     if (prevDir !== -1) { prevDir = -1; h.onDirRelease?.(); }
     if (prev.start) h.onStart1Release?.();
     if (prev.y) h.onStart2Release?.();
+    if (prev.a) h.onPrimaryRelease?.();
     prev = { a: false, b: false, x: false, y: false, select: false, start: false };
   };
 
@@ -101,6 +103,7 @@ export function setupGamepad(h: GamepadHandlers) {
     if (y && !prev.y) h.onStart2?.();
     else if (!y && prev.y) h.onStart2Release?.();
     if (a && !prev.a) h.onPrimary?.();
+    else if (!a && prev.a) h.onPrimaryRelease?.();
     if (b && !prev.b) h.onBack?.();
     prev = { a, b, x, y, select, start };
     raf = requestAnimationFrame(step);
@@ -122,13 +125,15 @@ export function setupGamepad(h: GamepadHandlers) {
 }
 
 /** Keyboard (desktop testing), swipe-anywhere, and the on-screen D-pad all feed one callback. `swipeThreshold` is how
- *  far (CSS px) a finger must move before it counts as a swipe (SWIPE SENSITIVITY), read at every move. */
+ *  far (CSS px) a finger must move before it counts as a swipe (SWIPE SENSITIVITY), read at every move. Returns a
+ *  function that lets go of a swipe or D-pad press under way, for when its pointer's release will not come (each
+ *  follows one pointer and takes no other press until it ends). */
 export function setupInput(
   onDir: (d: Dir) => void,
   onTap: () => void,
   swipeThreshold: () => number = () => 14,
   onPadHold?: (d: Dir | -1) => void,
-) {
+): () => void {
   const keys: Record<string, Dir> = {
     ArrowUp: UP, ArrowLeft: LEFT, ArrowDown: DOWN, ArrowRight: RIGHT,
     w: UP, a: LEFT, s: DOWN, d: RIGHT,
@@ -149,7 +154,7 @@ export function setupInput(
   addEventListener('pointerdown', (e) => {
     if (id !== null) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if ((e.target as Element | null)?.closest('.btn, .dpad, button, #bar, #dip, #roms, #picker')) return;
+    if ((e.target as Element | null)?.closest('.btn, .dpad, .fire, button, #bar, #dip, #roms, #picker')) return;
     id = e.pointerId; ax = e.clientX; ay = e.clientY; swiped = false;
   });
   addEventListener('pointermove', (e) => {
@@ -166,11 +171,12 @@ export function setupInput(
   };
   addEventListener('pointerup', end);
   addEventListener('pointercancel', (e) => { if (e.pointerId === id) id = null; });
+  const releaseSwipe = () => { id = null; };
 
   // On-screen D-pad: supports both tapping arrows and rolling/sliding a thumb across arrows without lifting.
   const dpad = document.querySelector<HTMLElement>('.dpad');
   const btns = Array.from(document.querySelectorAll<HTMLElement>('.dpad [data-dir]'));
-  if (!dpad || !btns.length) return;
+  if (!dpad || !btns.length) return releaseSwipe;
   let padPid: number | null = null;
   let activePadDir: Dir | -1 = -1;
 
@@ -220,4 +226,9 @@ export function setupInput(
   dpad.addEventListener('pointerup', endPad);
   dpad.addEventListener('pointercancel', endPad);
   dpad.addEventListener('lostpointercapture', endPad);
+  return () => {
+    releaseSwipe();
+    padPid = null;
+    setActivePad(-1);
+  };
 }

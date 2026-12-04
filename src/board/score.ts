@@ -9,9 +9,6 @@
 //   0x2ABE         stores a score's six digit tiles from a video RAM address down; in the top two rows a lower
 //                  address is the next cell to the right. P1 from 0x43FC, high score from 0x43F2, P2 from 0x43E9.
 
-/** Largest score the six digits hold. */
-export const SCORE_MAX = 999990;
-
 /** 0x2ABE / 0x2ACE: the six digit tiles of a score, left to right. Digits are tiles 0x00-0x09 and a blank is 0x40.
  *  Up to `blank` leading zeros print as blanks (0x2AAF / 0x2AA7 / 0x2AEC load bc = 0304: 3 bytes, c = 4, so 0 shows as
  *  "00"); 0x2B07 draws P2 with c = 6 in a one-player game, which blanks a zero score completely. */

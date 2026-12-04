@@ -97,6 +97,9 @@ public class MainActivity extends Activity {
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         webView.setVerticalScrollBarEnabled(false);
         webView.setHorizontalScrollBarEnabled(false);
+        // No system touch haptics from the WebView: a finger held on an arrow, SPEED or FIRE would get its long-press
+        // buzz, whatever the HAPTICS setting. The game's own buzzes go through the vibrator (AndroidApp.vibrate).
+        webView.setHapticFeedbackEnabled(false);
 
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -181,6 +184,9 @@ public class MainActivity extends Activity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             hideSystemBars();
+            if (webView != null) {
+                webView.evaluateJavascript("window.__pellet80Focus && window.__pellet80Focus()", null);
+            }
         } else if (webView != null) {
             webView.evaluateJavascript("window.__pellet80Blur && window.__pellet80Blur()", null);
         }

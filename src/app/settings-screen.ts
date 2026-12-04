@@ -1,18 +1,25 @@
-// The SETTINGS screen, opened by SET from the title screens or test mode. Its rows, sections and help texts are data
-// in src/settings.ts; this builds them, and applies and saves each change at once.
+// The SETTINGS screen, opened by SET from the title screens, test mode or a paused game. Its rows, blocks and help
+// texts are data in src/settings.ts; this builds them, and applies and saves each change at once. Over a paused game
+// only the app's own options can change (src/settings.ts: IN_GAME); the other rows show their values, locked.
 import {
-  isLatched, markPadExplicit, nextValue, NOTE, ROWS, saveSettings, SECTIONS, valueLabel, type Row, type Settings,
+  isLatched, lockedInGame, markPadExplicit, nextValue, noteShown, noteText, saveSettings, screenBlocks, valueLabel,
+  NOTE_IN_GAME, type Heading, type Row, type Settings,
 } from '../settings.ts';
-import { Confirm } from '../ui.ts';
+import { barMode, Confirm } from '../ui.ts';
 import { BUZZ } from '../haptics.ts';
-import type { GameKind } from '../board/romset.ts';
+import type { GameKind } from '../machine.ts';
 import { showToast, syncUi } from './bar.ts';
 import { ensureLoop, restartClock } from './clock.ts';
 import { make, pickerEl, settingsEl } from './dom.ts';
 import { buzz } from './frame.ts';
-import { updateGestureExclusion } from './layout.ts';
+import { applyScalingSetting, updateGestureExclusion } from './layout.ts';
+import { gameClass, gameLabel } from './picker.ts';
 import { clearStoredHigh, dropSavedHigh, saveHigh, storedHigh } from './saves.ts';
-import { session, settings, sound, startConfirm } from './state.ts';
+import { quitConfirm, session, settings, sound, startConfirm, uiState } from './state.ts';
+
+/** The screen was opened over a paused game: the rows a game in progress must not change are locked. It cannot change
+ *  while the screen is open (the board stands still under it). */
+let inGame = false;
 
 /** Two-step confirm of the HIGH SCORE reset, and the timer that takes RESET? back if it is not confirmed. */
 const highConfirm = new Confirm(3000);
@@ -38,46 +45,83 @@ function buildRow(label: string, about: string, helpId: string, helpText: string
     ask.classList.toggle('open', !help.hidden);
   });
   line.append(make('span', 'label', label), ask, value);
-  return { line, help, value };
+  return { line, help, ask, value };
 }
 
-/** A setting's row: a tap on the value steps to the next one. The * marks a switch the game reads only at a
- *  reset. */
-function settingRow(row: Row) {
+/** Redraw every setting's value: a value's name can depend on another setting (BONUS LIFE on LIVES). */
+let redraws: (() => void)[] = [];
+
+/** A block's heading: its text, or the games it names, each in its picker colour and kept on one line (a long list
+ *  wraps between names). */
+function blockHeading(heading: Heading) {
+  if (typeof heading === 'string') return make('h2', '', heading);
+  const h = make('h2', 'games');
+  heading.forEach((kind, i) => {
+    if (i > 0) h.append(', ');
+    h.append(make('span', gameClass(kind), gameLabel(kind)));
+  });
+  return h;
+}
+
+/** A setting's row: a tap on the value steps to the next one. The * marks a switch the running game reads only at
+ *  a reset. Over a paused game a row that must wait for the title screen shows its value but takes no tap. */
+function settingRow(row: Row, kind: GameKind | null) {
   const { line, help, value } = buildRow(
-    row.label + (isLatched(row.key) ? ' *' : ''),
+    row.label + (isLatched(row.key, kind) ? ' *' : ''),
     `About ${row.label}`,
     `help-${row.key}`,
     row.help,
   );
-  const draw = () => { value.textContent = valueLabel(row.key, settings[row.key]); };
+  const locked = inGame && lockedInGame(row.key);
+  value.disabled = locked;
+  line.classList.toggle('locked', locked);
+  const draw = () => { value.textContent = valueLabel(row.key, settings[row.key], settings); };
   value.addEventListener('click', () => {
+    if (locked) return;
     setSetting(row.key, nextValue(row.key, settings[row.key]));
-    draw();
+    for (const redraw of redraws) redraw();
   });
+  redraws.push(draw);
   draw();
   return [line, help];
 }
 
-/** The HIGH SCORE row under SAVE HIGH SCORE: RESET, then RESET? within 3 s, clears `kind`'s stored and running high
- *  score. */
+/** The HIGH SCORE row under SAVE HIGH SCORE, shown while it is ON: RESET, then RESET? within 3 s, clears `kind`'s
+ *  stored and running high score. With SAVE HIGH SCORE OFF the stored one is not in use and not shown, so the row
+ *  goes too (the running one goes at the next reset). */
 function highScoreResetRow(kind: GameKind) {
-  const { line, help, value } = buildRow(
+  const { line, help, ask, value } = buildRow(
     'HIGH SCORE',
     'About HIGH SCORE reset',
     'help-resetHigh',
-    'Clears the saved high score for this game without touching imported ROMs. Tap twice to confirm.',
+    'Clears the saved high score of this game only: the other games keep theirs, and imported ROMs stay. ' +
+      'Tap twice to confirm.',
     'val danger',
   );
   const draw = () => {
+    line.hidden = !settings.saveHigh;
+    if (line.hidden) {
+      help.hidden = true;
+      ask.classList.remove('open');
+      ask.setAttribute('aria-expanded', 'false');
+    }
     const m = session.machine;
+    // RESET puts back the high score a fresh boot shows, so it has something to do only for a stored or running
+    // score above that one (the stored one may be that very score: it is kept as the board showed it). Otherwise the
+    // row shows that score, as the game does. The board knows it from its last boot, so in test mode too (SETTINGS
+    // opens on the start screens, in test mode and over a paused game, all after a boot); the running score counts
+    // only while booted. Over a paused game RESET is locked, like SAVE HIGH SCORE above it: the game holds the score.
+    const fresh = m?.defaultHigh ?? 0;
     const best = Math.max(storedHigh(kind), m?.booted ? m.high : 0);
+    const live = best > fresh;
     const armed = highConfirm.armed('high', performance.now());
-    value.disabled = best <= 0;
-    value.classList.toggle('confirm', armed && best > 0);
-    value.textContent = best <= 0 ? '0' : armed ? 'RESET?' : 'RESET';
+    value.disabled = !live || inGame;
+    line.classList.toggle('locked', inGame);
+    value.classList.toggle('confirm', armed && live);
+    value.textContent = !live ? String(fresh) : armed ? 'RESET?' : 'RESET';
   };
   value.addEventListener('click', () => {
+    if (inGame) return;
     clearTimeout(highConfirmTimer);
     if (!highConfirm.press('high', performance.now())) {
       draw();
@@ -94,31 +138,35 @@ function highScoreResetRow(kind: GameKind) {
     session.dirty = true;
     draw();
   });
+  redraws.push(draw);
   draw();
   return [line, help];
 }
 
 export function openSettings() {
+  inGame = barMode(uiState()) === 'paused';
   startConfirm.disarm();
+  quitConfirm.disarm();   // an armed QUIT? does not wait behind the screen
   disarmHighReset();
   showToast(null);
   sound.suspend();
 
   settingsEl.replaceChildren(make('h1', '', 'SETTINGS'));
-  const kind = session.machine?.board.kind;
-  // a row tied to one game shows only for that game's board, one tied to several only for theirs
-  const shown = (r: Row) => (!r.game || r.game === kind) && (!r.games || (!!kind && r.games.includes(kind)));
-  for (const section of SECTIONS) {
-    if (section.title) settingsEl.append(make('h2', '', section.title));
-    for (const row of ROWS.filter((r) => r.section === section.id && shown(r))) {
-      settingsEl.append(...settingRow(row));
-      if (row.key === 'saveHigh' && kind) settingsEl.append(...highScoreResetRow(kind));
+  if (inGame) settingsEl.append(make('p', 'note paused', NOTE_IN_GAME));
+  redraws = [];
+  const m = session.machine;
+  // flat: headings, rows and help texts are all children of the screen, in order
+  for (const block of screenBlocks(m)) {
+    settingsEl.append(blockHeading(block.heading));
+    for (const row of block.rows) {
+      settingsEl.append(...settingRow(row, m?.kind ?? null));
+      if (row.key === 'saveHigh' && m) settingsEl.append(...highScoreResetRow(m.kind));
     }
   }
   const done = make('button', 'done', 'DONE');
   done.addEventListener('click', closeSettings);
+  if (noteShown(m)) settingsEl.append(make('p', 'note', noteText(m)));
   settingsEl.append(
-    make('p', 'note', NOTE),
     make('p', 'build', 'made by @arandomhooman'),
     make('p', 'build', `BUILD ${__BUILD__.version} ${__BUILD__.hash} ${__BUILD__.date}`),
     done,
@@ -131,6 +179,7 @@ export function openSettings() {
 export function closeSettings() {
   disarmHighReset();
   settingsEl.hidden = true;
+  applyScalingSetting();   // SCALING: the picture's new size, now that it shows again
   restartClock();
   session.dirty = true;
   if (!session.paused && session.machine && pickerEl.hidden && !document.hidden) sound.resume();
@@ -142,12 +191,13 @@ export function closeSettings() {
 /** A change on the SETTINGS screen, saved at once. The board's switches change at once too (Machine reads the same
  *  settings object), but its program takes the * ones in only at the next reset; the app options act now. */
 function setSetting<K extends keyof Settings>(key: K, value: Settings[K]) {
+  if (inGame && lockedInGame(key)) return;
   settings[key] = value;
   if (key === 'pad') markPadExplicit();
   saveSettings(settings);
   if (key === 'saveHigh' && settings.saveHigh) saveHigh();   // never lowers the stored one
   if (key === 'volume') sound.setVolume(settings.volume / 100);
   if (key === 'haptics') buzz([...BUZZ.powerPellet]);   // a sample at the new strength
-  if (key === 'speedupPac' || key === 'speedupMs' || key === 'speedupPlus') session.machine?.syncSpeedup();
-  syncUi();   // TEST BUTTONS, RACK TEST (SKIP), PAD, RESUME LEVEL (CONT)
+  session.machine?.applySettings();   // what it takes in only when told: SPEEDUP MOD patches the program
+  syncUi();   // TEST BUTTONS, RACK TEST (SKIP), PAD, RESUME LEVEL (CONT), SCREEN EFFECT
 }

@@ -1,19 +1,21 @@
 // Wiring: the bar's buttons, the keyboard, touch and gamepads, each to the cabinet operation it stands for.
 import { setupGamepad, setupInput, type Dir } from '../input.ts';
 import { barMode } from '../ui.ts';
-import type { Machine } from '../board/machine.ts';
+import type { Machine } from '../machine.ts';
 import {
-  continueGame, inPowerOnTest, pressQuit, pressRack, pressSwitch, releaseSwitch, setPaused, setServiceSwitch,
-  skipBoot, start, toggleMute, SWITCH_BUTTON, type Switch,
+  continueGame, gesture, inPowerOnTest, pressQuit, pressRack, pressSwitch, releaseSwitch, setPaused,
+  setServiceSwitch, skipBoot, start, toggleMute, SWITCH_BUTTON, type Switch,
 } from './cabinet.ts';
 import {
-  coinBtn, contBtn, gameBtn, muteBtn, overlayOpen, p1Btn, p2Btn, pauseBtn, quitBtn, rackBtn, setBtn, testBtn,
+  coinBtn, contBtn, fireEl, gameBtn, muteBtn, overlayOpen, p1Btn, p2Btn, pauseBtn, quitBtn, rackBtn, setBtn, testBtn,
 } from './dom.ts';
 import { handleBack } from './lifecycle.ts';
 import { showPicker } from './picker.ts';
 import { saveHigh } from './saves.ts';
 import { openSettings } from './settings-screen.ts';
-import { rawSwitches, session, settings, sound, uiState } from './state.ts';
+import {
+  BUTTON_KEY, BUTTON_PAD, BUTTON_TOUCH, onReleaseHeld, rawSwitches, session, settings, sound, uiState,
+} from './state.ts';
 
 /** Audio may only start after a user activation; for touch that is pointerup / click, not pointerdown (HTML
  *  activation rules), so the switch buttons, which act on pointerdown, get their sound unlocked here. */
@@ -59,9 +61,12 @@ function onPress(button: HTMLElement, action: () => void) {
 }
 
 export function wireBarButtons() {
-  pauseBtn.addEventListener('click', () => setPaused(!session.paused));
-  muteBtn.addEventListener('click', toggleMute);
-  quitBtn.addEventListener('click', pressQuit);
+  // A screen over the game (SETTINGS, the picker, MANAGE ROMS) covers the bar from a finger, but not from a keyboard's
+  // Tab and Enter or a screen reader: the bar does nothing under one.
+  const onBar = (action: () => void) => () => { if (!overlayOpen()) action(); };
+  pauseBtn.addEventListener('click', onBar(() => setPaused(!session.paused)));
+  muteBtn.addEventListener('click', onBar(toggleMute));
+  quitBtn.addEventListener('click', onBar(pressQuit));
 
   for (const k of ['coin', 'start1', 'start2'] as const) {
     const button = SWITCH_BUTTON[k];
@@ -71,15 +76,15 @@ export function wireBarButtons() {
     }
   }
   onPress(testBtn, () => {
-    void sound.unlock();
+    gesture();
     setServiceSwitch(!session.serviceSwitch);
   });
   onPress(contBtn, () => {
-    void sound.unlock();
+    gesture();
     continueGame();
   });
   gameBtn.addEventListener('click', () => {
-    if (barMode(uiState()) !== 'attract') return;
+    if (overlayOpen() || barMode(uiState()) !== 'attract') return;
     saveHigh();
     showPicker();
   });
@@ -88,10 +93,16 @@ export function wireBarButtons() {
 }
 
 /** Keys for desktop testing: R is SKIP, Escape is Android Back, 5 is COIN, 1 and 2 are the start buttons (held
- *  like them). The steering keys are in src/input.ts. */
+ *  like them), X is the game's button. The steering keys are in src/input.ts. */
 export function wireKeyboard() {
   addEventListener('keydown', (e) => {
-    if (e.key === 'r' || e.key === 'R') pressRack();
+    // SKIP only where its button shows (in play, RACK TEST fitted): a press kept from a paused game or from under a
+    // screen would skip the level on the first frames after it
+    if ((e.key === 'r' || e.key === 'R') && !overlayOpen() && !rackBtn.hidden) pressRack();
+    if ((e.key === 'x' || e.key === 'X') && !e.repeat) pressButton(BUTTON_KEY);
+  });
+  addEventListener('keyup', (e) => {
+    if (e.key === 'x' || e.key === 'X') releaseButton(BUTTON_KEY);
   });
   const KEY_SWITCH: Record<string, Switch> = { '5': 'coin', '1': 'start1', '2': 'start2' };
   addEventListener('keydown', (e) => {
@@ -110,11 +121,53 @@ export function wireKeyboard() {
 
 /** The board the controls act on: none while a screen covers the game. */
 const playable = (): Machine | null => (overlayOpen() ? null : session.machine);
+/** The board the stick acts on: none also while a hidden run is under way, whose switches stay as it found them
+ *  (the D-pad still lights, and takes over once the run is over). */
+const steerable = (): Machine | null => (session.hiddenLeft > 0 ? null : playable());
+
+/** Press the game's button from `source` (BUTTON_*): held in play and in test mode, and a press while paused resumes
+ *  the game. On the start screens it does nothing, like the stick. */
+function pressButton(source: number) {
+  const m = playable();
+  if (!m || !m.features.button) return;
+  gesture();
+  if (!m.inGame && !rawSwitches()) return;
+  if (session.paused) setPaused(false);
+  session.button |= source;
+}
+const releaseButton = (source: number) => { session.button &= ~source; };
+
+/** The on-screen button: held while a finger is on it. It follows that one finger (pointer) and takes no other press
+ *  until it lifts, or until releaseHeld (src/app/state.ts) lets go of it. */
+function wireFireButton() {
+  let pid: number | null = null;
+  const end = (e: PointerEvent) => {
+    if (e.pointerId !== pid) return;
+    pid = null;
+    fireEl.classList.remove('on');
+    releaseButton(BUTTON_TOUCH);
+  };
+  fireEl.addEventListener('pointerdown', (e) => {
+    if (pid !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault();
+    pid = e.pointerId;
+    try { fireEl.setPointerCapture(e.pointerId); } catch { /* unsupported */ }
+    fireEl.classList.add('on');
+    pressButton(BUTTON_TOUCH);
+  });
+  fireEl.addEventListener('pointerup', end);
+  fireEl.addEventListener('pointercancel', end);
+  fireEl.addEventListener('lostpointercapture', end);
+  onReleaseHeld(() => {
+    pid = null;
+    fireEl.classList.remove('on');
+  });
+}
 
 /** Swipes, steering keys and the on-screen D-pad (src/input.ts). */
 function wireTouch() {
   const steer = (d: Dir) => {
-    const m = playable();
+    const m = steerable();
     if (!m) return;
     // test mode: a press, let go after 8 frames (the test program polls every 5.25) unless the D-pad is still held
     if (rawSwitches()) {
@@ -129,21 +182,21 @@ function wireTouch() {
   const tap = () => {
     const m = playable();
     if (!m) return;
-    void sound.unlock();
+    gesture();
     if (inPowerOnTest()) skipBoot();
     else if (session.paused) setPaused(false);
   };
-  setupInput(steer, tap, () => settings.swipe, (d) => { session.padDir = d; });
+  onReleaseHeld(setupInput(steer, tap, () => settings.swipe, (d) => { session.padDir = d; }));
 }
 
 /** Bluetooth / USB gamepads: D-pad or stick steers, Select / X is COIN, Start is 1P or pause, Y is 2P, A continues
- *  or starts, B is Back. */
+ *  or starts (and is the game's button in play), B is Back. */
 function wireGamepad() {
   setupGamepad({
     onDir: (d) => {
-      const m = playable();
+      const m = steerable();
       if (!m) return;
-      void sound.unlock();
+      gesture();
       if (rawSwitches()) {
         session.padDir = d;
         m.dir = d;
@@ -162,7 +215,7 @@ function wireGamepad() {
     onStart1: () => {
       const m = playable();
       if (!m) return;
-      void sound.unlock();
+      gesture();
       if (inPowerOnTest()) {
         skipBoot();
       } else if (rawSwitches()) {
@@ -177,7 +230,7 @@ function wireGamepad() {
     onStart2: () => {
       const m = playable();
       if (!m) return;
-      void sound.unlock();
+      gesture();
       if (rawSwitches()) {
         if (!p2Btn.hidden) pressSwitch('start2');
       } else if (!m.inGame && !p2Btn.hidden) {
@@ -188,9 +241,11 @@ function wireGamepad() {
     onPrimary: () => {
       const m = playable();
       if (!m) return;
-      void sound.unlock();
+      gesture();
       if (inPowerOnTest()) {
         skipBoot();
+      } else if (m.features.button && (m.inGame || rawSwitches())) {
+        pressButton(BUTTON_PAD);
       } else if (session.paused) {
         setPaused(false);
       } else if (!m.inGame) {
@@ -198,11 +253,13 @@ function wireGamepad() {
         else if (!p1Btn.hidden) start(1);
       }
     },
+    onPrimaryRelease: () => { releaseButton(BUTTON_PAD); },
     onBack: () => { handleBack(); },
   });
 }
 
 export function wireSteering() {
   wireTouch();
+  wireFireButton();
   wireGamepad();
 }

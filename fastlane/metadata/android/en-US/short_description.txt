@@ -1,1 +1,1 @@
-~80 KB emulator for 1980-82 Pac-Man, Ms. Pac-Man & Pac-Man Plus (BYO MAME ROM)
+Offline emulator for 5 Pac-Man arcade games, 1980-83 (bring your own MAME ROMs)

@@ -1,15 +1,17 @@
 // What a frame does (src/app/clock.ts decides when): one video frame of the board with its sound, haptics and
 // status changes, and once per display frame the autosave, the bar and the picture.
-import { atLevel, type VibrationPattern } from '../haptics.ts';
-import type { Machine } from '../board/machine.ts';
-import { renderBoard } from '../board/render.ts';
+import { atLevel, buzzFor, type VibrationPattern } from '../haptics.ts';
+import { runHidden } from '../hidden.ts';
+import { SCREEN_H, SCREEN_W, type Machine } from '../machine.ts';
 import { vibrate } from './android.ts';
 import { showLamps, syncUi, syncUiIfStatusChanged } from './bar.ts';
 import { onBoot } from './cabinet.ts';
+import { restartClock } from './clock.ts';
+import { presentCrt } from './crt.ts';
 import { ctx } from './dom.ts';
 import { canvasScale } from './layout.ts';
 import { dropSave, saveGame, saveHigh } from './saves.ts';
-import { haptics, rawSwitches, session, settings, sound } from './state.ts';
+import { rawSwitches, session, settings, sound } from './state.ts';
 
 const AUTOSAVE_MS = 4000;
 let lastSave = 0;
@@ -24,7 +26,9 @@ export function buzz(pattern: VibrationPattern) {
  *  happened. */
 export function stepBoard(m: Machine) {
   m.service = session.serviceSwitch;
+  if (m.service) session.testSession = true;   // the program sees the switch in this frame: it will reset
   m.rack = session.rackFrames > 0;
+  m.button = session.button !== 0;
   if (session.rackFrames > 0) session.rackFrames--;
   if (rawSwitches()) {
     // test mode: a swipe or key is a press let go after `dirPulse` frames; then the D-pad, if still held, takes over
@@ -40,24 +44,45 @@ export function stepBoard(m: Machine) {
       sound.flushStream();
       session.streamReset = false;
     }
-    sound.pushWsgFrame(m.wsg());
+    sound.pushFrame(m.soundFrame());
   } else {
     session.streamReset = true;
   }
 
-  const event = haptics.update(m.board.mem, m.inMaze);
+  const event = buzzFor(m.events());
   if (event !== null) buzz(event);
 
   onBoot();
   if (m.inGame !== wasInGame) {
     saveHigh();
-    if (wasInGame && m.booted) dropSave();   // GAME OVER (a reset mid-game keeps the last save)
+    // GAME OVER. A reset mid-game keeps the last save, the one TEST brings too: Pac & Pal's program reports itself
+    // booted for a frame after its game has ended there (src/app/saves.ts: saveGame)
+    if (wasInGame && m.booted && !session.testSession) dropSave();
     syncUi();
   }
 }
 
+/** A display frame gives a hidden run's frames about this long at most (the frame that crosses it still runs whole),
+ *  so that the page keeps drawing and taking input on a slow phone too. */
+const HIDDEN_BUDGET_MS = 20;
+
+/** One display frame's share of a hidden run spread over display frames (src/hidden.ts; started by QUIT or a tap
+ *  that skips the self-test, src/app/cabinet.ts). Its frames take no sound frame and no game event, as in a run done
+ *  in one call. When it is over, act on the boot as that run does (the kept high score goes back), start the board's
+ *  time from now, and flush the sound stream before its next frame. */
+export function stepHidden(m: Machine) {
+  session.hiddenLeft = runHidden(m, session.hiddenLeft, () => performance.now(), HIDDEN_BUDGET_MS);
+  if (session.hiddenLeft > 0) return;
+  onBoot();
+  restartClock();
+  session.streamReset = true;
+  session.dirty = true;
+  syncUi();
+}
+
 /** Once per display frame: save the game every few seconds of play, sync the bar if the board's status changed,
- *  and redraw the picture from the board's memory if it is stale. */
+ *  and redraw the board's picture if it is stale (black while a hidden run is under way): through the CRT shader
+ *  with SCREEN EFFECT CRT (src/app/crt.ts), else on #screen. */
 export function presentBoard(m: Machine, now: number) {
   if (m.playing && !session.paused && now - lastSave > AUTOSAVE_MS) {
     lastSave = now;
@@ -67,9 +92,15 @@ export function presentBoard(m: Machine, now: number) {
   if (session.dirty) {
     session.dirty = false;
     showLamps();
+    if (presentCrt(m, session.hiddenLeft > 0, session.paused)) return;
     const scale = canvasScale();
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    renderBoard(ctx, m.board, session.paused);
+    if (session.hiddenLeft > 0) {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+    } else {
+      m.render(ctx, session.paused);
+    }
   }
 }

@@ -1,6 +1,9 @@
-// HAPTICS edge detection (src/haptics.ts) on a made-up RAM: each event buzzes once, only in the maze, and the
-// strongest wins. Then the HAPTICS levels. Run via `npm test`.
-import { atLevel, BUZZ, Haptics, type VibrationPattern } from '../src/haptics.ts';
+// HAPTICS on a made-up RAM: the Pac-Man board's game events (src/board/events.ts) and the buzz picked for them
+// (src/haptics.ts). Each event buzzes once, only in the maze, and the strongest wins. Then the HAPTICS levels. Run
+// via `npm test`.
+import { PacEvents } from '../src/board/events.ts';
+import { atLevel, BUZZ, buzzFor, STRONGEST_FIRST, type VibrationPattern } from '../src/haptics.ts';
+import type { GameEvent } from '../src/machine.ts';
 
 declare const process: { exit(c: number): void };
 let fails = 0;
@@ -10,6 +13,15 @@ const same = (got: VibrationPattern | null, want: number | readonly number[] | n
 
 const DYING = 0x4da5, FRIGHTENED = 0x4da6, FRIGHT_LEFT = 0x4dcb, REQ1 = 0x4e9c, REQ3 = 0x4ebc;
 const ram = () => new Uint8Array(0x5000);
+
+/** The board's events and the buzz for them, as a machine and the frame loop (src/app/frame.ts) use them
+ *  together. reset() stands for a board powered on, which has seen nothing yet. */
+class Haptics {
+  private events = new PacEvents();
+  reset() { this.events = new PacEvents(); }
+  sync(mem: Uint8Array) { this.events.sync(mem); }
+  update(mem: Uint8Array, inMaze: boolean) { return buzzFor(this.events.update(mem, inMaze)); }
+}
 
 // ---- each event, on its rising edge only
 {
@@ -114,6 +126,31 @@ const ram = () => new Uint8Array(0x5000);
   check(h.update(blue, true) === null, 'sync also takes the time left');
   blue[REQ1] = 0x01;
   check(same(h.update(blue, true), BUZZ.extraLife), 'new events after a sync still buzz');
+}
+
+// ---- the events themselves: every one of a frame is reported, and a frame with none gives an empty list
+{
+  const e = new PacEvents(), mem = ram();
+  check(e.update(mem, true).length === 0, 'nothing happening -> no events');
+  mem[DYING] = 1;
+  mem[REQ1] = 0x01;
+  mem[FRIGHTENED] = 1;
+  mem[REQ3] = 0x0c;
+  check(e.update(mem, true).join() === 'death,extraLife,powerPellet,ghostEaten,fruitEaten',
+    'all five in one frame are all reported');
+  check(e.update(mem, true).length === 0, 'and none of them again on the next frame');
+}
+
+// ---- the buzz for a frame's events: each event's own, the strongest of several, nothing for none
+{
+  const events = Object.keys(BUZZ) as GameEvent[];
+  check(STRONGEST_FIRST.length === events.length && events.every((ev) => STRONGEST_FIRST.includes(ev)),
+    'every event has its place in the order');
+  for (const ev of events) check(same(buzzFor([ev]), BUZZ[ev]), `${ev} alone -> its buzz`);
+  check(buzzFor([]) === null, 'no events -> no buzz');
+  check(same(buzzFor(['fruitEaten', 'ghostEaten']), BUZZ.ghostEaten), 'the order given does not matter');
+  const pellet = buzzFor(['powerPellet']);
+  check(Array.isArray(pellet) && pellet !== (BUZZ.powerPellet as unknown), 'a pattern comes as a copy');
 }
 
 // ---- HAPTICS levels: the strength sent, and STRONG's longer buzzes (the pauses keep their length)

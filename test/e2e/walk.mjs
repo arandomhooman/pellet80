@@ -7,10 +7,12 @@
 import path from 'node:path';
 
 const BACK = `__e2e.back()`;
-const PAD = { A: 0, B: 1, X: 2, Y: 3, SELECT: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+export const PAD = { A: 0, B: 1, X: 2, Y: 3, SELECT: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+/** The games of the zips the walk imports (the picker has others, which stay unimported). */
+const PAC_GAMES = ['pacman', 'mspac', 'pacplus'];
 
 /** The section API: p is the Page, ctx holds the ROM files and the recorder. */
-function helpers(p, ctx) {
+export function helpers(p, ctx) {
   const roms = ctx.roms;
   const h = {
     async check(label, extra = {}, { shot = false } = {}) {
@@ -78,8 +80,27 @@ function helpers(p, ctx) {
       await p.click(sel);
       return p.eval(`document.querySelector('#dip .row[data-e2e="x"] .val').textContent`);
     },
+    /** Click the value button of setting `key`'s row, found by its help text's id (help-<key>), which a row keeps
+     *  when its label changes; returns the value's text after. */
+    async clickSettingKey(key) {
+      const sel = `#dip .row:has(.ask[aria-controls="help-${key}"]) .val`;
+      await p.click(sel);
+      return p.eval(`document.querySelector(${JSON.stringify(sel)}).textContent`);
+    },
     async settingValue(label) {
       return p.eval(`(() => { const r = [...document.querySelectorAll('#dip .row')].find((r) => r.querySelector('.label').textContent.replace(/ \\*$/, '') === ${JSON.stringify(label)}); return r ? r.querySelector('.val').textContent : null; })()`);
+    },
+    /** The SPEEDUP rows on the SETTINGS screen, each with its game: the one its label names in brackets, or the one
+     *  that heads its block (`game`), and the label to tap it by. */
+    async speedupRows() {
+      return p.eval(`[...document.querySelectorAll('#dip .row')].flatMap((row) => {
+        const label = row.querySelector('.label').textContent.replace(/ \\*$/, '');
+        if (!/^SPEEDUP/.test(label)) return [];
+        let e = row.previousElementSibling;
+        while (e && !/^H[12]$/.test(e.tagName)) e = e.previousElementSibling;
+        const named = /^SPEEDUP \\((.+)\\)$/.exec(label);
+        return [{ label, game: named ? named[1] : (e ? e.textContent : '') }];
+      })`);
     },
     /** Step a SETTINGS row until its value reads `want` (at most 16 taps). */
     async setSetting(label, want) {
@@ -98,11 +119,11 @@ function helpers(p, ctx) {
   };
   return h;
 }
-const barOf = (o) => o.dom.body.bar;
-const shown = (o, id) => !o.dom.bar[id].hidden;
-const vibs = (o) => o.logs.vib.map((v) => v.p);
-const bridge = (o, call) => o.logs.bridge.filter((b) => b.call === call).map((b) => b.args);
-const lsOps = (o, k) => o.logs.ls.filter((l) => l.k === k).map((l) => l.op);
+export const barOf = (o) => o.dom.body.bar;
+export const shown = (o, id) => !o.dom.bar[id].hidden;
+export const vibs = (o) => o.logs.vib.map((v) => v.p);
+export const bridge = (o, call) => o.logs.bridge.filter((b) => b.call === call).map((b) => b.args);
+export const lsOps = (o, k) => o.logs.ls.filter((l) => l.k === k).map((l) => l.op);
 
 export const SECTIONS = {
   // ------------------------------------------------------------------ ROM import and MANAGE ROMS
@@ -179,7 +200,7 @@ export const SECTIONS = {
     h.expect(o.dom.picker.picks.mspac.tag === 'NEED pacman.zip', `ms own-chips badge: ${o.dom.picker.picks.mspac.tag}`);
     await h.importRoms('pacman');
     o = await h.check('ms-own-plus-pacman');
-    h.expect(/^LOADED PAC-MAN & MS\. PAC-MAN! TAP TO PLAY/.test(o.dom.picker.status?.text || ''), `pacman completes both: ${o.dom.picker.status?.text}`);
+    h.expect(/^LOADED PAC-MAN (&|AND) MS\. PAC-MAN! TAP TO PLAY/.test(o.dom.picker.status?.text || ''), `pacman completes both: ${o.dom.picker.status?.text}`);
     await clearAll('msown');
 
     await h.importRoms('pacOne');
@@ -202,7 +223,7 @@ export const SECTIONS = {
     await h.importRoms('mspacman');
     await h.importRoms('pacplus');
     o = await h.check('all-three', { idb: true }, { shot: true });
-    h.expect(Object.values(o.dom.picker.picks).every((x) => x.tag === 'READY'), 'all three READY');
+    h.expect(PAC_GAMES.every((k) => o.dom.picker.picks[k]?.tag === 'READY'), 'all three READY');
     h.expect(Object.keys(o.idb.chips).length === 22, `all 22 chips stored (${Object.keys(o.idb.chips).length})`);
 
     // REMOVE one game (two taps) keeps the chips another game shares
@@ -234,7 +255,7 @@ export const SECTIONS = {
     // stored ROMs survive a reload
     await p.reload();
     o = await h.check('reload', { idb: true });
-    h.expect(Object.values(o.dom.picker.picks).every((x) => x.tag === 'READY'), 'ROMs survive a reload');
+    h.expect(PAC_GAMES.every((k) => o.dom.picker.picks[k]?.tag === 'READY'), 'ROMs survive a reload');
     await clearAll('final');
     o = await h.check('final', { idb: true });
     h.expect(!o.dom.picker.manage && Object.values(o.dom.picker.picks).every((x) => x.tag === 'TAP TO IMPORT .ZIP'), 'after CLEAR ALL the picker is empty again');
@@ -657,7 +678,9 @@ export const SECTIONS = {
     await h.setSetting('COINAGE', 'FREE PLAY');
     await h.setSetting('TEST BUTTONS', 'ON');
     await h.setSetting('RACK TEST', 'FITTED');
-    await h.setSetting('CRT SCANLINES', 'ON');
+    // the scanlines: CRT SCANLINES ON on builds before SCREEN EFFECT, SCANLINES since; one step from OFF either way
+    const crt = await h.clickSettingKey('crt');
+    h.expect(crt === 'ON' || crt === 'SCANLINES', `one step from OFF turns the scanlines on (${crt})`);
     await h.clickSetting('VOLUME');
     const volume = await h.settingValue('VOLUME');
     o = await h.check('changed', { volume });
@@ -787,10 +810,11 @@ export const SECTIONS = {
     o = await h.check('skip-start', {}, { shot: true });
     h.expect(barOf(o) === 'attract', 'gamepad Start skips the Ms. Pac-Man self-test');
     await h.openSettings();
-    o = await h.check('settings-ms');
-    h.expect(/SPEEDUP \(MS\. PAC-MAN\)/.test(o.dom.settings) && !/SPEEDUP \(PAC-MAN\)/.test(o.dom.settings), 'SETTINGS shows only this game\'s SPEEDUP row');
+    const msSpeedup = await h.speedupRows();
+    o = await h.check('settings-ms', { speedup: msSpeedup });
+    h.expect(msSpeedup.length === 1 && msSpeedup[0].game === 'MS. PAC-MAN', `SETTINGS shows only this game's SPEEDUP row (${JSON.stringify(msSpeedup)})`);
     await h.setSetting('RACK TEST', 'FITTED');
-    await h.setSetting('SPEEDUP (MS. PAC-MAN)', 'FAST');
+    await h.setSetting(msSpeedup[0]?.label ?? 'SPEEDUP', 'FAST');
     await h.settingsDone();
     await p.click('#gameBtn');
     await h.pickAndSkip('mspac');
@@ -856,9 +880,10 @@ export const SECTIONS = {
     let o = await h.check('title', {}, { shot: true });
     h.expect(barOf(o) === 'attract', 'Pac-Man Plus title');
     await h.openSettings();
-    o = await h.check('settings-plus');
-    h.expect(/SPEEDUP \(PAC-MAN PLUS\)/.test(o.dom.settings), 'Pac-Man Plus SPEEDUP row');
-    await h.setSetting('SPEEDUP (PAC-MAN PLUS)', 'FAST');
+    const plusSpeedup = await h.speedupRows();
+    o = await h.check('settings-plus', { speedup: plusSpeedup });
+    h.expect(plusSpeedup.length === 1 && plusSpeedup[0].game === 'PAC-MAN PLUS', `Pac-Man Plus SPEEDUP row (${JSON.stringify(plusSpeedup)})`);
+    await h.setSetting(plusSpeedup[0]?.label ?? 'SPEEDUP', 'FAST');
     await h.settingsDone();
     await h.keyPress('5');
     await p.pump(40);

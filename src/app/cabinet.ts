@@ -1,14 +1,16 @@
 // What the player does to the running cabinet: pause, the TEST switch, QUIT, COIN and the start buttons, CONT, the
 // rack-test switch, and the moment its program finishes booting. src/app/controls.ts wires buttons, keys, touch and
 // gamepads to these.
+import { HIDDEN_FRAMES } from '../hidden.ts';
 import { resumeHigh } from '../highscore.ts';
+import type { Machine } from '../machine.ts';
 import { barMode } from '../ui.ts';
 import { showToast, syncUi } from './bar.ts';
 import { ensureLoop, restartClock } from './clock.ts';
-import { coinBtn, p1Btn, p2Btn } from './dom.ts';
+import { coinBtn, overlayOpen, p1Btn, p2Btn } from './dom.ts';
 import { dropSave, saveGame, saveHigh, savedGame, storedHigh } from './saves.ts';
 import {
-  canStart, haptics, quitConfirm, rawSwitches, session, settings, sound, startConfirm, uiState,
+  canStart, quitConfirm, rawSwitches, session, settings, sound, startConfirm, uiState,
 } from './state.ts';
 import { store } from './storage.ts';
 
@@ -34,6 +36,36 @@ export function setPaused(pause: boolean) {
   ensureLoop();
 }
 
+// ---- sound held while the window has no focus
+/** A title screen or the self-test was sounding when the window lost focus: its sound is held until the focus is
+ *  back or the player uses the app. */
+let focusHeld = false;
+
+/** The window lost focus, or the headphones were unplugged, with nothing to pause (a game in play was just paused,
+ *  which holds its sound): hold the sound of a title screen or the self-test, so that a demo's or the sound test's
+ *  does not play on. A screen over the game, the picker and a hidden page hold it already. */
+export function holdSoundForFocus() {
+  if (session.paused || !session.machine || overlayOpen() || document.hidden) return;
+  sound.suspend();
+  focusHeld = true;
+}
+
+/** The focus is back, the page shows again, or the player used the app (a touch, a key, a gamepad's coin, start or
+ *  stick): let the held sound go on, unless a pause or a screen over the game holds it now. While the page is hidden
+ *  the hold stays for the page's return: the sound driver resumes nothing there. */
+export function releaseSoundHold() {
+  if (!focusHeld || document.hidden) return;
+  focusHeld = false;
+  if (!session.paused && session.machine && !overlayOpen()) sound.resume();
+}
+
+/** The player did something (a button, a key, a gamepad's button or stick): a sound held for lost focus goes on, and
+ *  the audio is unlocked, which browsers allow only from such an action. */
+export function gesture() {
+  releaseSoundHold();
+  void sound.unlock();
+}
+
 /** The SOUND button. Muting stops the audio stream; it is flushed when it starts again. */
 export function toggleMute() {
   session.muted = !session.muted;
@@ -45,7 +77,9 @@ export function toggleMute() {
   syncUi();
 }
 
-/** Flip the service (TEST) switch. */
+/** Flip the service (TEST) switch. TEST's session (session.testSession) starts with the first frame the program
+ *  runs with the switch on (src/app/frame.ts: stepBoard), not here: a switch flipped on and off again before any
+ *  frame was never seen by the program, which then does not reset, so nothing would end the session. */
 export function setServiceSwitch(on: boolean) {
   session.serviceSwitch = on;
   if (on) {
@@ -54,15 +88,20 @@ export function setServiceSwitch(on: boolean) {
     showToast(null);
     sound.flushStream();
     session.streamReset = false;
-    session.testSession = true;
     setPaused(false);   // the program must run to see the switch
   }
   syncUi();
   ensureLoop();
 }
 
+/** A hidden run of this machine (QUIT's power-on, a skipped self-test) is spread over display frames: its frames
+ *  are too costly to run all at once (Machine.hiddenBatch). */
+const spreadsHidden = (m: Machine): boolean => m.hiddenBatch < HIDDEN_FRAMES;
+
 /** QUIT (paused only): the first tap arms it (QUIT? for 3 s) and saves the game (RESUME LEVEL); the second powers
- *  the board on again, without the self-test, to its title screen. */
+ *  the board on again, without the self-test, to its title screen. On a board whose self-test is long, the screen is
+ *  black while the program runs it hidden over the next display frames (src/app/frame.ts: stepHidden), with only
+ *  SOUND on the bar, as in the power-on self-test; a tap there changes nothing, and Back goes to the game picker. */
 export function pressQuit() {
   const m = session.machine;
   if (!m || barMode(uiState()) !== 'paused') return;
@@ -83,8 +122,13 @@ export function pressQuit() {
   sound.resume();
   session.paused = false;
   showToast(null);
-  m.powerOn(true);
-  onBoot();
+  if (spreadsHidden(m)) {
+    m.powerOn(false);
+    session.hiddenLeft = HIDDEN_FRAMES;
+  } else {
+    m.powerOn(true);
+    onBoot();
+  }
   session.dirty = true;
   syncUi();
   ensureLoop();
@@ -95,7 +139,7 @@ export function pressQuit() {
  *  until the touch's pointerup (the activation event), and the start tune streams from then on. */
 export function start(players: 1 | 2) {
   sound.setMuted(session.muted);
-  void sound.unlock();
+  gesture();
   const m = session.machine;
   if (m && canStart(players)) {
     const save = savedGame();
@@ -113,7 +157,8 @@ export function start(players: 1 | 2) {
   syncUi();
 }
 
-/** CONT: put the saved machine back and stop there, paused, until a tap. */
+/** CONT: put the saved machine back (it takes the game events under way in it as seen) and stop there, paused,
+ *  until a tap. */
 export function continueGame(): boolean {
   const m = session.machine;
   const save = savedGame();
@@ -127,11 +172,13 @@ export function continueGame(): boolean {
     showToast('Saved game could not be loaded and was cleared.');
     return false;
   }
-  const current = settings.saveHigh ? Math.max(prevHigh, storedHigh(m.board.kind)) : prevHigh;
+  // the program put back never saw TEST (no game is saved in TEST's session), and the one that did is gone with
+  // its reset: without this, CONT in the frame before that reset left the session on, and the game unsaved
+  session.testSession = false;
+  const current = settings.saveHigh ? Math.max(prevHigh, storedHigh(m.kind)) : prevHigh;
   m.setHigh(resumeHigh(settings.saveHigh && !save.noHigh, current, { high: m.high, scores: m.scores }));
   sound.flushStream();
   session.streamReset = false;
-  haptics.sync(m.board.mem);
   session.paused = false;
   startConfirm.disarm();
   showToast(null);
@@ -150,7 +197,7 @@ const playersOf = (k: Switch): 1 | 2 => (k === 'start2' ? 2 : 1);
 export function pressSwitch(k: Switch) {
   const m = session.machine;
   if (!m) return;
-  void sound.unlock();
+  gesture();
   if (k === 'coin') m.coin();
   else if (rawSwitches()) m.holdStart(playersOf(k), true);
   else if (!SWITCH_BUTTON[k].disabled) start(playersOf(k));
@@ -161,21 +208,21 @@ export function releaseSwitch(k: Switch) {
   if (k !== 'coin') session.machine?.holdStart(playersOf(k), false);
 }
 
-/** IN0 bit 4, the "rack test" (cheat) switch: SKIP and the R key close it for a few frames. The board only has it
- *  with RACK TEST fitted (Machine checks the setting). */
+/** The rack-test (cheat) switch: SKIP and the R key close it for a few frames. The machine reads it only while it
+ *  is fitted (Machine.rackFitted). */
 export function pressRack() {
   session.rackFrames = 6;
 }
 
 // ---- booting
-/** The first attract frame after a reset: the RAM-derived status is valid from here; put the kept high score
+/** The first attract frame after a reset: the machine's status is valid from here; put the kept high score
  *  back. */
 export function onBoot() {
   const m = session.machine;
   if (!m || !m.justBooted) return;
   m.justBooted = false;
   session.testSession = false;
-  if (settings.saveHigh) m.injectHigh(storedHigh(m.board.kind));
+  if (settings.saveHigh) m.injectHigh(storedHigh(m.kind));
   syncUi();
 }
 
@@ -185,11 +232,20 @@ export const inPowerOnTest = (): boolean => {
   return !!m && !m.booted && !session.serviceSwitch && !session.testSession;
 };
 
-/** A tap during the board's own power-on test: run it to its end at full speed (the same state, just sooner). */
+/** A tap during the board's own power-on test: run it to its end at full speed (the same state, just sooner). A long
+ *  one runs hidden over the next display frames, the screen black (src/app/frame.ts: stepHidden); a tap while it
+ *  runs changes nothing. */
 export function skipBoot() {
   const m = session.machine;
-  if (!m) return;
-  for (let k = 0; k < 1200 && !m.booted; k++) {
+  if (!m || session.hiddenLeft > 0) return;
+  if (spreadsHidden(m)) {
+    session.hiddenLeft = HIDDEN_FRAMES;
+    session.dirty = true;
+    syncUi();
+    ensureLoop();
+    return;
+  }
+  for (let k = 0; k < 1200 && !m.settled; k++) {
     m.service = session.serviceSwitch;
     m.frame();
   }

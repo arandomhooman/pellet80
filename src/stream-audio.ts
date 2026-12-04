@@ -1,17 +1,21 @@
-// Live AudioWorklet sound driver for the emulated arcade board (src/wsg-worklet.ts + src/board/worklet-core.ts).
-// Runs 96 kHz Namco WSG synthesis and band-limited resampling off the main thread; the main thread only posts the
-// 9 register numbers per 60.606 Hz video frame. Zero hardcoded ROM sound tables.
-import type { WsgRegTuple } from './board/worklet-core.ts';
+// Live AudioWorklet sound driver for the emulated arcade boards (src/wsg-worklet.ts + src/board/worklet-core.ts +
+// src/mappy/n15xx-core.ts). Runs the board's sound chip synthesis (the Pac-Man board's Namco WSG, the Super Pac-Man
+// board's Namco 15XX) and band-limited resampling off the main thread; the main thread only posts each 60.606 Hz
+// video frame's sound registers, as the machine hands them over (src/machine.ts: SoundFrame). Zero hardcoded ROM
+// sound tables.
+import type { SoundFrame, SoundSetup } from './machine.ts';
 
-/** 1.0 = WSG full scale (3 voices at volume 15); loudest mixes peak near 0.65, keeping headroom with no clipping. */
-const MASTER_GAIN = 1.1;
+/** 1.0 = WSG full scale (3 voices at volume 15); loudest mixes peak near 0.65, so nothing clips. 0.77 is
+ *  30% under the 1.1 of earlier builds: the level at VOLUME 100%.
+ *  The 15XX's own level (N15XX_GAIN in src/mappy/n15xx-core.ts) is set against it. */
+const MASTER_GAIN = 0.77;
+
+type Waves = readonly (readonly number[])[];
 
 export type LiveAudioCtx =
   Pick<AudioContext, 'sampleRate' | 'state' | 'destination' | 'resume' | 'suspend' | 'createGain'> & {
     audioWorklet?: AudioContext['audioWorklet'];
   };
-
-export interface WsgRegs { freq: readonly number[]; vol: readonly number[]; wave: readonly number[] }
 
 export class LiveSound {
   private ctx: LiveAudioCtx | null = null;
@@ -20,7 +24,10 @@ export class LiveSound {
   private streamOpening = false;
   private streamWanted = false;
   private workletUrl: string | null = null;
-  private waves: readonly (readonly number[])[] | null = null;
+  /** The WSG's waveforms, once a Pac-Man board has been set up. */
+  private waves: Waves | null = null;
+  /** The 15XX's waveforms, while a Super Pac-Man board is the one set up (null for a WSG board). */
+  private n15xx: Waves | null = null;
   /** Held while paused or on the game picker: taps do not resume the context. */
   private held = false;
   /** Held while backgrounded: suspends even outside play. */
@@ -82,13 +89,31 @@ export class LiveSound {
       (this.ctx?.state === 'running' || this.resuming);
   }
 
-  /** Supply the 8x32 4-bit waveforms from sound PROM 82s126.1m (stored for late worklet init, or posted live). */
-  setWaves(waves: readonly (readonly number[])[]) {
+  /** Set up for a board's sound chip, before its first frame: the worklet then plays that chip. */
+  setup(s: SoundSetup) {
+    switch (s.kind) {
+      case 'wsg': this.setWaves(s.waves); break;
+      case 'n15xx': this.set15xx(s.waves); break;
+    }
+  }
+
+  /** Supply the 8x32 4-bit waveforms from sound PROM 82s126.1m (stored for late worklet init, or posted live); the
+   *  WSG becomes the chip the worklet plays. */
+  setWaves(waves: Waves) {
     this.waves = waves;
+    this.n15xx = null;
     this.streamNode?.port.postMessage({ type: 'waves', waves });
   }
 
-  /** Load the dedicated WSG synth AudioWorklet once. */
+  /** Supply the 15XX's 8x32 4-bit waveforms (stored for late worklet init, or posted live); the 15XX becomes the chip
+   *  the worklet plays. */
+  set15xx(waves: Waves) {
+    this.n15xx = waves;
+    this.streamNode?.port.postMessage({ type: 'n15xx', waves });
+  }
+
+  /** Load the dedicated synth AudioWorklet once, set up for the board set up last (src/wsg-worklet.ts:
+   *  SynthOptions). */
   openStream(workletUrl: string) {
     this.workletUrl = workletUrl;
     this.streamWanted = true;
@@ -101,9 +126,11 @@ export class LiveSound {
     }
     this.streamOpening = true;
     c.audioWorklet.addModule(workletUrl).then(() => {
+      const processorOptions = this.n15xx
+        ? { cushion: 4, max: 9, waves: this.waves, synth: 'n15xx', n15xx: this.n15xx }
+        : { cushion: 4, max: 9, waves: this.waves };
       const node = new AudioWorkletNode(c as AudioContext, 'wsg-synth', {
-        numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1],
-        processorOptions: { cushion: 4, max: 9, waves: this.waves },
+        numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions,
       });
       node.connect(this.gain!);
       this.streamNode = node;
@@ -113,15 +140,14 @@ export class LiveSound {
     }).finally(() => { this.streamOpening = false; });
   }
 
-  /** Post one 60.606 Hz register snapshot (9 integers) to the AudioWorklet thread. */
-  pushWsgFrame(f: WsgRegs) {
+  /** Post one 60.606 Hz frame of the sound chip to the AudioWorklet thread: the WSG's is its 9 integers, the 15XX's
+   *  its Uint32Array (registers and the frame's register writes). */
+  pushFrame(f: SoundFrame) {
     if (!this.streamActive) return;
-    const msg: WsgRegTuple = [
-      f.freq[0], f.freq[1], f.freq[2],
-      f.vol[0], f.vol[1], f.vol[2],
-      f.wave[0], f.wave[1], f.wave[2],
-    ];
-    this.streamNode!.port.postMessage(msg);
+    switch (f.kind) {
+      case 'wsg': this.streamNode!.port.postMessage(f.regs); break;
+      case 'n15xx': this.streamNode!.port.postMessage(f.regs); break;
+    }
   }
 
   /** Clear queued register frames and resampler history (game switch, reset, unmute). */

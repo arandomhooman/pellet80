@@ -1,8 +1,9 @@
 // The bar under the picture, the toast over it, and the page state that follows from the session: which buttons
 // show and what they say (the rules are src/ui.ts), the start-button lamps, mute and keep-screen-on.
 import { barButtons, barMode, keepScreenOn } from '../ui.ts';
-import type { Machine } from '../board/machine.ts';
+import type { Machine } from '../machine.ts';
 import { setKeepScreenOn } from './android.ts';
+import { applyPictureClasses } from './crt.ts';
 import {
   coinBtn, contBtn, gameBtn, muteBtn, p1Btn, p2Btn, pauseBtn, quitBtn, rackBtn, setBtn, testBtn, toastEl,
 } from './dom.ts';
@@ -67,7 +68,7 @@ export function syncUi() {
   gameBtn.hidden = mode !== 'attract';   // back to the game picker from a start screen
 
   applyPadSetting();
-  document.body.classList.toggle('crt', settings.crt);
+  applyPictureClasses();
   sound.setMuted(session.muted);
   const on = keepScreenOn(s);   // only while a game is played: not paused, attract or test mode
   if (on !== keepOn) {
@@ -77,11 +78,11 @@ export function syncUi() {
   refitAfterBarChange();
 }
 
-/** Start-button lamps: latch 0x5004 / 0x5005 as the program writes them. */
+/** The start buttons' lamps, as the program lights them. */
 export function showLamps() {
-  const latch = session.machine?.board.latch;
-  p1Btn.classList.toggle('lamp', latch?.[4] === 1);
-  p2Btn.classList.toggle('lamp', latch?.[5] === 1);
+  const lamps = session.machine?.lamps;
+  p1Btn.classList.toggle('lamp', !!lamps?.[0]);
+  p2Btn.classList.toggle('lamp', !!lamps?.[1]);
 }
 
 /** The board status the bar was last drawn for. */
@@ -90,7 +91,7 @@ let shownStatus = '';
 /** Polled every display frame: the program changes credits, mode and boot state on its own, and the bar follows. */
 export function syncUiIfStatusChanged(m: Machine) {
   const status =
-    `${m.board.kind}|${m.booted}|${m.inGame}|${session.paused}|${m.credits}|${session.serviceSwitch}`;
+    `${m.kind}|${m.booted}|${m.inGame}|${session.paused}|${m.credits}|${session.serviceSwitch}`;
   if (status !== shownStatus) {
     shownStatus = status;
     syncUi();

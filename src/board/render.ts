@@ -37,6 +37,11 @@ class TileLayer {
   }
 }
 
+/** PAUSED: where the game writes READY! (row 20, from column 11), in its lettering, over the sprites, on a black strip
+ *  of that row with one blank cell before and after the word, as the game spaces its own words: no sprite and none of
+ *  the game's text in that row (GAME OVER) runs into it, and the rows above and below stay whole. */
+const PAUSE_ROW = 20, PAUSE_COL = 11, PAUSE_TEXT = 'PAUSED';
+
 let layer: TileLayer | null = null;
 export function resetRenderCache() { layer = null; }
 
@@ -55,7 +60,6 @@ export function renderBoard(ctx: CanvasRenderingContext2D, b: Board, paused: boo
     ctx.scale(-1, -1);
   }
   ctx.drawImage(layer.canvas, 0, 0);
-  if (paused) drawText(ctx, 'PAUSED', 20, 11, 0x09);
   ctx.restore();
   for (let n = 0; n < 8; n++) {
     const s = emuSlots[n];
@@ -77,4 +81,15 @@ export function renderBoard(ctx: CanvasRenderingContext2D, b: Board, paused: boo
     ctx.drawImage(img, x, y + WRAP_DY);
   }
   ctx.restore();
+  if (paused) {
+    ctx.save();
+    if (b.latch[3]) {   // turned with the picture, as the game's own text is
+      ctx.translate(W, H);
+      ctx.scale(-1, -1);
+    }
+    ctx.fillStyle = '#000';
+    ctx.fillRect((PAUSE_COL - 1) * 8, PAUSE_ROW * 8, (PAUSE_TEXT.length + 2) * 8, 8);
+    drawText(ctx, PAUSE_TEXT, PAUSE_ROW, PAUSE_COL, 0x09);
+    ctx.restore();
+  }
 }
