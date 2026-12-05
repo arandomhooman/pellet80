@@ -232,7 +232,9 @@ export class Page {
   async mouseUp([x, y]) {
     await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
   }
-  /** A finger tap through the gesture pipeline: touch pointer events, but no click (README.md). */
+  /** A finger tap through the gesture pipeline: touch pointer events, but no click. A dispatchTouchEvent start and end
+   *  fire a click only when the touch was short in real time, which load can break, so the walk uses touch for the
+   *  switches that act on pointerdown, for swipes and for the D-pad, and click() for buttons that act on click. */
   async tap(selOrXY) {
     const [x, y] = typeof selOrXY === 'string' ? await this.center(selOrXY) : selOrXY;
     await this.send('Input.synthesizeTapGesture', { x, y, gestureSourceType: 'touch' });

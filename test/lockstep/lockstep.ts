@@ -241,6 +241,8 @@ function diffRegs(ours: number[], mame: number[]) {
 async function runScenario(set: string, dir: string, st: Stats): Promise<boolean> {
   const { game, roms } = await loadRoms(set);
   // A scenario played on patched main ROM bytes (patch.txt: "ADDR=VV,..." in hex, CPU addresses), as MAME played it.
+  // For a watchdog reset: move the address of the watchdog write the attract mode makes, and lower a fill byte of the
+  // same chip by as much as that change added, so the ROM checksum passes and the game does not stop in its self-test.
   if (fs.existsSync(join(dir, 'patch.txt'))) {
     const text = fs.readFileSync(join(dir, 'patch.txt'), 'utf8') as string;
     for (const m of text.matchAll(/([0-9a-fA-F]{4})=([0-9a-fA-F]{2})/g)) {
@@ -474,6 +476,8 @@ const sets = Object.keys(SETS).filter((s) => !onlySet || s === onlySet);
 // --perf N: frames per second of the board as the app runs it (no probes, no comparison), N frames after power-on.
 if (opt('--perf') !== undefined) {
   const n = Number(opt('--perf'));
+  // --repeat K: each pass on a new board in the same process, as when a player switches games. Many laptop CPUs boost
+  // their clock only for the first seconds of a busy process, so the later passes show the speed over a session.
   const repeat = Number(opt('--repeat') ?? 1);
   const f3 = (v: number) => v.toFixed(3);
   for (let r = 0; r < repeat; r++) {

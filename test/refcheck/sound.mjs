@@ -66,14 +66,19 @@ const OUT_RATE = 48000;                 // the app's rate for the comparisons
 const MASTER_GAIN = 0.77;               // src/stream-audio.ts
 const PROM_CRC = { superpac: 0xad43688f, superpacm: 0xad43688f, pacnpal: 0x94782db5, pacnpal2: 0x94782db5, pacnchmp: 0x94782db5 };
 
-// Pass thresholds (the reasons are in test/refcheck/README-sound.md)
+// Pass thresholds
 const GATE = {
   wav192Exact: 1.0,            // fraction of 192 kHz WAV samples the literal model must equal
   wav48Ser: 75,                // dB, model through the lofi resampler model vs a 48 kHz WAV (update times not modelled)
+                               // (measured 81-82 dB at updates of 1024)
   counters: 1.0,               // fraction of voice counter checks that must hold
   serFrame: 40,                // dB, app vs the model on the same frames / writes (synthesis and resampling only)
+                               // (measured 46-50 dB)
   serTimed: 40,                // dB, app with the write log vs the model on MAME's exact write times
+                               // (serFrame's bound: the log's ceil(cycle / 8) is MAME's own sample)
   serWav: 20,                  // dB, app with the write log vs MAME's 192 kHz WAV (adds the AC coupling)
+                               // (MAME keeps each waveform's mean, so each volume change is a DC step in MAME only;
+                               // measured 29-31 dB)
   lsd50: 1.5,                  // dB, guide only: fallback without a log vs MAME, median third-octave spectrum difference
   levelDb: 0.25,               // |level difference| app vs model, dB
   pitchGap: 0.5,               // cents, |app - MAME| on the same steady notes, same estimator and window
