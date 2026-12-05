@@ -201,15 +201,16 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
   let nextVbl = FIRST_VBL, vbls = 0;
   const fresh = cpu.state();
 
-  /** The Z80 /RESET: registers to their reset values, the latch (74LS259 cleared by reset) and the aux latch set.
-   *  RAM is kept. */
+  /** The watchdog's reset, as MAME's soft reset does it: the Z80 restarts at 0 with I, R, the interrupt flip-flops and
+   *  HALT cleared (z80_device::device_reset) and keeps every other register, IM included; the 74LS259 latch clears
+   *  (interrupt mask off, so the IRQ line drops). RAM, the IM2 vector byte and Ms. Pac-Man's decode latch are kept. */
   function resetCpu() {
-    cpu.load({ ...fresh, t: cpu.t });
+    cpu.load({
+      ...cpu.state(), pc: 0, wz: 0, i: 0, r: 0, r7: 0, iff1: false, iff2: false, halted: false, afterEi: false,
+      afterLdair: false, irqLine: false,
+    });
     latch.fill(0);
     irqEnable = 0;
-    vector = 0;
-    msLatch = 1;
-    view = isMs ? msView : pacRom;
   }
   function vblEdge() {
     while (cpu.t >= nextVbl) {
