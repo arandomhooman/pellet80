@@ -82,3 +82,49 @@ or a count of failures (exit 1).
 ```
 node test/lockstep/machine.ts --roms <dir> [--dumps <dumps dir>] [--set <set>] [--quiet]
 ```
+
+## The Pac-Man board
+
+`pac.ts` does the same for the Pac-Man board in `src/board/board.ts` (Pac-Man, Ms. Pac-Man and Pac-Man Plus) against
+MAME 0.289's `pacman` driver. It reads the ROM zips through the app's own import and keeps nothing derived from them.
+
+```
+node test/lockstep/pac.ts --roms <dir with the ROM zips> --dumps <dumps dir> [options]
+```
+
+- `--roms`: a folder with `pacman.zip`, `mspacman.zip` and `pacplus.zip`, as MAME names them.
+- `--dumps`: a folder laid out as `<set>/<scenario>/`, each with `ram.bin`, `regs.bin`, `io.bin` and `scenario.txt`
+  from the reference tooling's `pacdump.lua`. MAME takes record n in its frame notifier, at the start of the VBLANK
+  that ends frame n. A scenario folder may also hold `patch.txt`: program ROM bytes changed before power-on, as one
+  line of hexadecimal `ADDR=VV` pairs (MAME region offsets; 0x10000 and up is Ms. Pac-Man's decoded view).
+
+| option | what |
+|---|---|
+| `--set pacman\|mspacman\|pacplus` | one set only |
+| `--scenario <name>` | one scenario only |
+| `--frames <n>` | stop after n frames |
+| `--roundtrip <n>` | after every n-th frame, go on with boards restored from their JSON snapshots |
+| `--machine` | check the board inside a `PacMachine` with the default settings (scenarios without inputs only) |
+| `--keep-going` | report every failing frame |
+| `--quiet` | one line per scenario |
+| `--trace <from>-<to> --trace-out <file>` | write each instruction the board starts in frames from+1 to `to`, in the line format of `pacdump.lua`'s MAME trace; `start` as `from` means power-on |
+
+It ends with `PAC LOCKSTEP OK` (exit 0) when every frame of every scenario matches, or `PAC LOCKSTEP FAILED` (exit 1),
+also when it finds no scenario. Wrong arguments exit 2.
+
+Every frame it compares RAM 0x4000-0x4FFF byte for byte, the 32 WSG registers, the 16 sprite coordinates, the
+latch, the IRQ mask, the IM2 vector byte, the watchdog counter, sound enable, flip, Ms. Pac-Man's decode latch, the
+port bytes MAME latched for the next frame, the CPU's cycle count since power-on, its registers (the main and
+shadow sets, IX, IY, SP, PC, WZ, I, R, IM, IFF1, IFF2, HALT) and its IRQ line. The checked board steps one
+instruction at a time with the idle-loop skip off; a second board, run as the app runs it with the skip on, must give
+the same snapshot every frame. MAME's record usually falls inside an instruction. The cycle count must then fall
+inside the board's instruction over the edge, and each value may be the one from before or after it or a state MAME
+passes through inside it: PC partly advanced, R between two M1 cycles, SP during a push or pop, a register pair with
+one half written, or a repeating LDIR or CPIR before its repeat.
+
+Frame alignment, as measured: MAME's screen starts at line 224, so its first VBLANK comes a whole frame (50,688 T)
+after power-on, and its CPU has run 50,688 * (n + 1) - 1 cycles when VBLANK n begins, because its cycle is slightly
+longer than 1/50,688 of its frame. Before about frame 52, MAME can stop one cycle past that edge; the tool then
+compares with the board's next instruction and lists the frame as "past the edge". MAME counts cycles from 0 again
+after a watchdog reset; the tool adds its count at the reset. A board whose first VBLANK is at line 224 of the first
+frame (as before these checks) gets one extra frame at the start, since the start-up code's HALT absorbs it.
