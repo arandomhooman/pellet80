@@ -66,10 +66,11 @@ for (const rate of [44100, 48000, 96000]) {
 }
 
 // 3b. The WSG's samples, bit for bit: a pseudo-random register sequence (tones, silence, bursty pushes that overflow,
-//     underruns, flushes) through process() at three rates. GOLDEN is the hash of this same code on the WSG-only core
-//     of git 3c322ac (src/board/worklet-core.ts there), so the shared queue and resampler leave the WSG unchanged.
+//     underruns, flushes) through process() at three rates. GOLDEN is the hash this code gives with the WSG core that
+//     test/refcheck/pac-sound.mjs measured against MAME 0.289, so a later change to the synthesizer, the shared queue or
+//     the resampler shows here.
 {
-  const GOLDEN = { samples: 2304000, hash: 'd94e5151' };
+  const GOLDEN = { samples: 2304000, hash: 'e1a852d6' };
   let s = 0x5eed1234;
   const rnd = () => {
     s = (s + 0x6d2b79f5) >>> 0;
@@ -107,7 +108,7 @@ for (const rate of [44100, 48000, 96000]) {
   }
   const got = { samples, hash: hash.toString(16).padStart(8, '0') };
   check(got.samples === GOLDEN.samples && got.hash === GOLDEN.hash,
-    `WSG output bit-identical to the original core (${JSON.stringify(got)} vs ${JSON.stringify(GOLDEN)})`);
+    `WSG output bit-identical to the pinned core (${JSON.stringify(got)} vs ${JSON.stringify(GOLDEN)})`);
 }
 
 // 4. Regression: a stuck pending non-gesture ctx.resume() must NOT block a real gesture unlock() or resume()

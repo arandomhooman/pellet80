@@ -247,7 +247,8 @@ export abstract class StreamCore<F> {
   }
 }
 
-/** The Pac-Man board's Namco WSG: 3 voices at 96 kHz, 20-bit phase accumulators, 8 waveforms of PROM 82s126.1m. */
+/** The Pac-Man board's Namco WSG: 3 voices, 8 waveforms of PROM 82s126.1m, computed as MAME 0.289's sound/namco.cpp
+ *  does at 192 kHz (twice the chip's 96 kHz clock) and averaged in pairs to the 96 kHz raw rate. */
 export class WsgSynthCore extends StreamCore<WsgRegTuple> {
   private acc = [0, 0, 0];
   /** 8 AC-coupled waveforms (32 floats each), scaled by 1 / fullScale so vol * wave sums cleanly into [-1, 1]. */
@@ -294,30 +295,26 @@ export class WsgSynthCore extends StreamCore<WsgRegTuple> {
     this.acc[0] = 0; this.acc[1] = 0; this.acc[2] = 0;
   }
 
-  /** The three voices for one frame; a frame with no waveforms or all volumes 0 is silent and only moves the phase
-   *  accumulators on. */
+  /** The three voices for one frame, with MAME's arithmetic: per 192 kHz sample a voice reads its waveform at counter
+   *  bits 16-20, then adds its frequency to the 21-bit counter; a voice at volume 0 (or with sound disabled, which
+   *  the frame gives as volume 0) holds its counter. Each pair of 192 kHz samples becomes one 96 kHz raw sample, as in
+   *  the 15XX core. A frame with no waveforms or all volumes 0 is silent and moves no counter. */
   protected synth(f: WsgRegTuple): boolean {
     const v0 = f[3], v1 = f[4], v2 = f[5];
-    if (!this.waves || (v0 === 0 && v1 === 0 && v2 === 0)) {
-      this.acc[0] = (this.acc[0] + f[0] * SAMPLES_PER_FRAME) % 0x100000;
-      this.acc[1] = (this.acc[1] + f[1] * SAMPLES_PER_FRAME) % 0x100000;
-      this.acc[2] = (this.acc[2] + f[2] * SAMPLES_PER_FRAME) % 0x100000;
-      return false;
-    }
+    if (!this.waves || (v0 === 0 && v1 === 0 && v2 === 0)) return false;
     const raw = this.raw;
     raw.fill(0);
     const waves = this.waves;
     for (let ch = 0; ch < 3; ch++) {
       const vol = f[3 + ch], inc = f[ch], w = waves[f[6 + ch] & 7];
+      if (vol === 0) continue;
+      const g = vol * 0.5;
       let a = this.acc[ch];
-      if (vol === 0) {
-        this.acc[ch] = (a + inc * SAMPLES_PER_FRAME) % 0x100000;
-        continue;
-      }
       for (let i = 0; i < SAMPLES_PER_FRAME; i++) {
-        a += inc;
-        if (a >= 0x100000) a -= 0x100000;
-        raw[i] += w[a >> 15] * vol;
+        const s0 = w[a >>> 16];
+        a = (a + inc) & 0x1fffff;
+        raw[i] += (s0 + w[a >>> 16]) * g;
+        a = (a + inc) & 0x1fffff;
       }
       this.acc[ch] = a;
     }
