@@ -13,8 +13,8 @@
 //     (CB xx = 2, ED xx = 2, DD xx = 2, DD CB d op = 2: d and op are plain memory reads), each HALT cycle counts 1,
 //     the interrupt acknowledge counts 1 (opts.rOnIrq, default on, as current MAME z80.lst take_interrupt; MAME
 //     0.240's z80.cpp did not). Bit 7 is only written by LD R,A. LD A,R returns (R & 0x7F) | R7 and sets
-//     S Z from A, H = N = 0, P/V = IFF2, C kept (and the NMOS quirk: an interrupt accepted right after LD A,R/I
-//     clears P/V, as MAME HAS_LDAIR_QUIRK);
+//     S Z from A, H = N = 0, P/V = IFF2, C kept. The NMOS quirk (an interrupt accepted right after LD A,R/I
+//     clears P/V) is behind opts.ldairQuirk, default off as in MAME 0.289 (z80.inc: HAS_LDAIR_QUIRK 0);
 //   * IFF1/IFF2, EI delay (no interrupt is accepted between EI and the next instruction), HALT (4 T + 1 R per
 //     cycle), IM 0 (RST n on the bus only), IM 1, IM 2 (vector word read through the bus at (I << 8) | bus byte).
 //
@@ -83,6 +83,7 @@ export function createZ80(bus, opts = {}) {
   const ack = bus.ack || (() => 0xff);
   const YX = opts.undocFlags === false ? 0 : (YF | XF);   // the undocumented-flags switch
   const rOnIrq = opts.rOnIrq !== false;
+  const ldairQuirk = opts.ldairQuirk === true;
   const strict = !!opts.strict;                           // throw on undefined opcodes
 
   // ---- flag tables
@@ -569,7 +570,7 @@ export function createZ80(bus, opts = {}) {
     halted = false;
     iff1 = iff2 = false;
     if (rOnIrq) r++;                                     // the acknowledge cycle is an M1 cycle
-    if (afterLdair) f &= ~PF;
+    if (ldairQuirk && afterLdair) f &= ~PF;
     const vec = ack() & 0xff;
     if (im === 2) {
       push(pc); const va = (i << 8) | vec; pc = rd(va) | (rd((va + 1) & 0xffff) << 8); t += 19;
