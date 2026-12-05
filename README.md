@@ -54,7 +54,9 @@ Bring your own MAME / FBNeo arcade ROM zips (`pacman.zip`, `mspacman.zip`, `pacp
 
 ## Install
 
-Download the latest APK from [Releases](https://github.com/arandomhooman/pellet80/releases) and sideload on Android 7.0+ (or track updates with Obtainium).
+Download the latest APK from [Releases](https://github.com/arandomhooman/pellet80/releases) and sideload on Android 7.0+, or add the app to [Obtainium](https://obtainium.imranr.dev/) to get updates:
+
+<a href="https://apps.obtainium.imranr.dev/redirect.html?r=obtainium://add/https://github.com/arandomhooman/pellet80"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="54" /></a>
 
 Release signing cert SHA-256:
 ```
