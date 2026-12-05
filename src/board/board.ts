@@ -22,6 +22,11 @@ export const IDLE_PC = 0x238d;
 const TRAPS_CLEAR = [0x0038, 0x03b0, 0x1600, 0x2120, 0x3ff0, 0x8000, 0x97f0];
 const TRAPS_SET = [0x3ff8];
 export const WATCHDOG_FRAMES = 16;
+/** The first VBLANK edge, in CPU cycles from power-on; each later one is a frame (50,688 T) after the one before.
+ *  MAME runs the CPU in whole cycles up to each timer, with a cycle (325,520,833,333 as) a little longer than 1/50,688
+ *  of its frame (16,499,999,999,932,416 as), so each VBLANK begins one cycle before the line count puts it (for the
+ *  first 6.4 million frames). The VBLANK IRQ is taken at the first instruction boundary at or after that cycle. */
+export const FIRST_VBL = VBL_T - 1;
 
 // ---- snapshot helpers
 function unb64(s: string): Uint8Array {
@@ -193,7 +198,7 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
     ack: () => vector,
   };
   const cpu = createZ80(bus, {});
-  let nextVbl = VBL_T, vbls = 0;
+  let nextVbl = FIRST_VBL, vbls = 0;
   const fresh = cpu.state();
 
   /** The Z80 /RESET: registers to their reset values, the latch (74LS259 cleared by reset) and the aux latch set.
@@ -268,7 +273,7 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
     vector = 0;
     msLatch = 1;
     view = isMs ? msView : pacRom;
-    nextVbl = VBL_T;
+    nextVbl = FIRST_VBL;
     vbls = 0;
     wdFrames = 0;
     resets = 0;
