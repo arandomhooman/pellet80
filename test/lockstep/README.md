@@ -128,3 +128,23 @@ longer than 1/50,688 of its frame. Before about frame 52, MAME can stop one cycl
 compares with the board's next instruction and lists the frame as "past the edge". MAME counts cycles from 0 again
 after a watchdog reset; the tool adds its count at the reset. A board whose first VBLANK is at line 224 of the first
 frame (as before these checks) gets one extra frame at the start, since the start-up code's HALT absorbs it.
+
+What was checked, against MAME 0.289 recordings of the same ROMs (the recordings and the tooling that made them stay
+outside the repository):
+
+- 26 scenarios, 195,460 frames: for each set power-on, attract with at least two whole demo games, a game from coin
+  to game over (deaths, fruit, intermissions, levels 5 to 7 reached with the rack test), test mode with every input,
+  other DIP switch values with a two-player cocktail game, the watchdog with its kicks patched out (9 resets each),
+  the SPEEDUP MOD bytes patched in, and coins pressed while the coin lockout is on (Pac-Man and Ms. Pac-Man); an
+  input latency check; and two small Z80 test programs. A second MAME run of each gave the same dumps, except for
+  one byte of MAME's own that the SCF test program never sets (TDAT2, not compared).
+- 23 scenarios match at every frame, 189,456 of the 189,460 game frames have the same RAM, and the save round trip
+  after every frame of the three play scenarios (48,000 frames) changes nothing. Three scenarios still differ, for
+  reasons the board does not yet copy: after a watchdog reset the board finishes the instruction MAME cuts off, so
+  it runs a few cycles later than MAME from then on (`mspacman-watchdog` from frame 621, R only; `pacplus-watchdog`
+  from frame 315, R, cycle counts and 4 frames of stack RAM); and MAME's SCF and CCF set X and Y by a newer rule
+  than the board's, which shows in the test program (`pacman-scf`) and in none of the game recordings.
+- Through `PacMachine` with the default settings, power-on and attract match MAME at all 38,700 frames.
+- 10,157,126 instructions of the board's traces equalled MAME's debugger traces, registers and cycles: power-on to
+  frame 320 and 60 frames of play, upright and flipped, for each set.
+- The board's program views equal MAME's `maincpu` regions byte for byte.
