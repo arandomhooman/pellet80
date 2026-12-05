@@ -25,10 +25,11 @@ const TRAPS_CLEAR = [0x0038, 0x03b0, 0x1600, 0x2120, 0x3ff0, 0x8000, 0x97f0];
 const TRAPS_SET = [0x3ff8];
 export const WATCHDOG_FRAMES = 16;
 /** The first VBLANK edge, in CPU cycles from power-on; each later one is a frame (50,688 T) after the one before.
+ *  MAME's screen starts at line 224, the start of VBLANK, so its first VBLANK comes a whole frame after power-on; and
  *  MAME runs the CPU in whole cycles up to each timer, with a cycle (325,520,833,333 as) a little longer than 1/50,688
- *  of its frame (16,499,999,999,932,416 as), so each VBLANK begins one cycle before the line count puts it (for the
+ *  of its frame (16,499,999,999,932,416 as), so the CPU has run 50,688 * (n + 1) - 1 cycles when VBLANK n begins (for the
  *  first 6.4 million frames). The VBLANK IRQ is taken at the first instruction boundary at or after that cycle. */
-export const FIRST_VBL = VBL_T - 1;
+export const FIRST_VBL = FRAME_T - 1;
 
 // ---- snapshot helpers
 function unb64(s: string): Uint8Array {
