@@ -70,8 +70,8 @@ Every reference is MAME 0.289 running the same ROMs.
   sample for sample. `test/refcheck/sound.mjs` gives 46.3-52.9 dB signal-to-error against an exact model of MAME's
   chip over the scenarios, and 29.7-31.3 dB against MAME's 192 kHz recordings of further runs, most of the rest
   being the DC offset the app removes on purpose. Like every MAME recording here, those runs are not in the repo.
-- In the e2e walk, the Pac-Man board's three games show the same RAM, sound frames and timing as in builds from
-  before the Super Pac-Man board.
+- In the e2e walk, the Super Pac-Man board's games show the same RAM, sound frames and timing as in v1.1.0, before
+  the Pac-Man board was brought in line with MAME. That board's own check is in "The Pac-Man board" below.
 
 ## Machine check
 

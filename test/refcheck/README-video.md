@@ -26,3 +26,29 @@ record n, the RAM and flip latch at the start of the vblank that ends frame n.
 
 It prints one line per scenario and ends with `VIDEO REFCHECK OK` (exit 0) when every screenshot matches exactly, or
 `VIDEO REFCHECK FAILED` (exit 1). Wrong arguments exit 2. It writes nothing except into `--out`.
+
+## The Pac-Man board
+
+`pac-video.mjs` does the same for the Pac-Man board's renderer (`src/board/render.ts`), which draws on a browser
+canvas. It bundles `pac-video-page.mjs` with the app's own modules, opens it in headless Chrome, has the renderer
+draw each recorded frame on a 224 x 288 canvas, and compares the pixels with MAME's screenshot.
+
+```sh
+node test/refcheck/pac-video.mjs --roms <dir with pacman.zip, mspacman.zip, pacplus.zip> \
+                                 --dumps <dir of <set>/<scenario>/ dumps> [--out <dir>] \
+                                 [--set pacman] [--scenario pacman-play] [--match <text>] \
+                                 [--align] [--coverage] [--paused] [--mame-palette <dir>]
+```
+
+- `--dumps`: the recordings `test/lockstep/pac.ts` uses, with `png/<record>.png` beside `ram.bin` and `io.bin`.
+- `--coverage`: count the special cases with `pac-video-model.mjs`, a model of MAME's drawing that shares no code
+  with `src/`.
+- `--paused`: also check that the PAUSED word changes only its own strip.
+- `--mame-palette`: compare the decoded colours with a palette dumped from MAME.
+
+It ends with `PAC VIDEO REFCHECK OK` (exit 0) or `PAC VIDEO REFCHECK FAILED` (exit 1).
+
+What was checked: 21,230 screenshots of Pac-Man, Ms. Pac-Man and Pac-Man Plus match pixel for pixel. 19,430 come
+from game recordings (power-on, attract, play, test mode, intermissions, the flipped two-player screen) and 1,800
+from constructed memory that reaches cases the games never produce: every pair of tile code and colour, and sprites
+cut by the clip rows. The decoded colours equal MAME's palette for all 128 pens of each set.
