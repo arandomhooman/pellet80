@@ -5,7 +5,8 @@
 //   * every opcode of the unprefixed, CB, ED, DD, FD, DDCB and FDCB pages, documented and undocumented
 //     (IXh/IXl/IYh/IYl forms, SLL, DDCB register copies, ED mirrors of NEG/RETN/IM, IN F,(C), OUT (C),0);
 //   * flags S Z H P/V N C exactly; the undocumented bits 3 (X) and 5 (Y) behind opts.undocFlags (default on);
-//     MEMPTR (WZ) is kept for BIT n,(HL) bits 3/5. Block-instruction X/Y follow the classic (pre-2022) rules;
+//     MEMPTR (WZ) is kept for BIT n,(HL) bits 3/5. LDIR, LDDR, CPIR and CPDR set X/Y from the high byte of their own
+//     address when they repeat, as MAME 0.289's z80.lst does; the other block instructions follow the classic rules;
 //   * T-states per instruction as MAME's z80.cpp tables (cc_op, cc_cb, cc_ed, cc_xy, cc_xycb, cc_ex, read from
 //     mame0240): conditional jr/call/ret extra cycles, djnz 13/8, block repeats 21/16, indexed 19/23, DDCB 23/20;
 //   * the refresh register R: low 7 bits +1 per M1 cycle. Every opcode fetch is an M1, so each prefix byte counts
@@ -458,7 +459,7 @@ export function createZ80(bus, opts = {}) {
         w = (((b << 8) | c) - 1) & 0xffff; b = w >> 8; c = w & 0xff;
         const n = (v + a) & 0xff;
         f = (f & (SF | ZF | CF)) | (w ? PF : 0) | (((n & 0x02) << 4) | (n & 0x08)) & YX;
-        if (op & 0x10 && w) { pc = (pc - 2) & 0xffff; wz = (pc + 1) & 0xffff; t += 5; }
+        if (op & 0x10 && w) { pc = (pc - 2) & 0xffff; wz = (pc + 1) & 0xffff; t += 5; f = (f & ~YX) | ((pc >> 8) & YX); }
         break;
       }
       case 0xa1: case 0xa9: case 0xb1: case 0xb9: {                                               // CPI CPD CPIR CPDR
@@ -470,7 +471,9 @@ export function createZ80(bus, opts = {}) {
         f = (f & CF) | (SZ[res] & ~YX) | ((a ^ v ^ res) & HF) | (w ? PF : 0) | NF;
         const n = (res - ((f & HF) ? 1 : 0)) & 0xff;
         f |= (((n & 0x02) << 4) | (n & 0x08)) & YX;
-        if (op & 0x10 && w && res) { pc = (pc - 2) & 0xffff; wz = (pc + 1) & 0xffff; t += 5; }
+        if (op & 0x10 && w && res) {
+          pc = (pc - 2) & 0xffff; wz = (pc + 1) & 0xffff; t += 5; f = (f & ~YX) | ((pc >> 8) & YX);
+        }
         break;
       }
       case 0xa2: case 0xaa: case 0xb2: case 0xba: {                                               // INI IND INIR INDR
