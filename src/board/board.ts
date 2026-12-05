@@ -6,7 +6,9 @@
 //   0x4FF0-0x4FFF sprite RAM; the whole 0x4000-0x5FFF block mirrors with mask 0xA000.
 //   reads: 0x5000 IN0, 0x5040 IN1, 0x5080 DSW1, 0x50C0 DSW2 (0). writes: 0x5000-0x5007 latch bit D0 (0 IRQ enable,
 //   1 sound enable, 3 flip, 4/5 lamps, 6 coin lockout, 7 coin counter); 0x5040-0x505F WSG; 0x5060-0x506F sprite X/Y;
-//   0x50C0 watchdog. OUT (0),a latches the IM2 vector byte.
+//   0x50C0 watchdog. OUT (0),a latches the IM2 vector byte. Ms. Pac-Man only (MAME mspacman wires latch bit 6 to
+//   coin_lockout_global_w): while bit 6 is 0 the coin lockout is on and IN0 shows both coin inputs released, decided
+//   at each VBLANK for the frame it starts, as MAME latches its ports then.
 // Timing: 3.072 MHz, 192 T per line, 264 lines (50,688 T per frame, 60.606 Hz); VBLANK IRQ at line 224, held until
 // latch 0 is written 0. The watchdog (MAME set_vblank_count 16) resets the CPU after 16 VBLANKs without a 0x50C0
 // write.
@@ -68,6 +70,8 @@ export interface BoardSnapshot {
   cpu: Z80State;
   /** 0x4000-0x4FFF as base64. Older saves hold a plain array of 4096 bytes, which restore() still accepts. */
   ram: string | number[];
+  /** Ms. Pac-Man: the coin lockout for this frame, 1 = on (older saves lack it: it is then taken from latch bit 6). */
+  coinLock?: number;
   latch: number[];
   sound: number[];
   spriteXY: number[];
@@ -116,6 +120,7 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
   let irqEnable = 0, vector = 0, wdFrames = 0, resets = 0;
   const v = views;
   const isMs = kind === 'mspac';
+  let coinMask = isMs ? 0x60 : 0;                      // IN0's coin bits forced released while the lockout is on
   // Clone ROM views so live speedup patching never mutates shared or cached buffers.
   const pacRom = new Uint8Array(v.pac);
   const msView = isMs ? new Uint8Array(v.ms) : pacRom;
@@ -151,7 +156,7 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
     if (a < 0x4c00) return 0xbf;
     if (a < 0x5000) return mem[a];
     switch (a & 0xc0) {
-      case 0x00: return io.in0;
+      case 0x00: return io.in0 | coinMask;
       case 0x40: return io.in1;
       case 0x80: return io.dsw1;
       default: return io.dsw2;
@@ -215,6 +220,7 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
   function vblEdge() {
     while (cpu.t >= nextVbl) {
       if (irqEnable) cpu.irq(1);
+      coinMask = isMs && !latch[6] ? 0x60 : 0;           // before a watchdog reset clears the latch, as MAME's order
       nextVbl += FRAME_T;
       vbls++;
       if (++wdFrames >= WATCHDOG_FRAMES) {
@@ -275,6 +281,7 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
     msLatch = 1;
     view = isMs ? msView : pacRom;
     nextVbl = FIRST_VBL;
+    coinMask = isMs ? 0x60 : 0;
     vbls = 0;
     wdFrames = 0;
     resets = 0;
@@ -295,7 +302,7 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
         latch: Array.from(latch),
         sound: Array.from(sound),
         spriteXY: Array.from(spriteXY),
-        irqEnable, vector, msLatch, nextVbl, vbls, wdFrames, resets,
+        irqEnable, vector, msLatch, nextVbl, vbls, wdFrames, resets, coinLock: coinMask ? 1 : 0,
       };
     },
     restore(s: BoardSnapshot) {
@@ -307,7 +314,7 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
       }
       if (!isIntIn(s.irqEnable, 0, 1) || !isIntIn(s.vector, 0, 255) || !isIntIn(s.msLatch, 0, 1) ||
           !isNonNegSafe(s.nextVbl) || !isNonNegSafe(s.vbls) || !isIntIn(s.wdFrames, 0, WATCHDOG_FRAMES) ||
-          !isNonNegSafe(s.resets)) {
+          !isNonNegSafe(s.resets) || (s.coinLock !== undefined && !isIntIn(s.coinLock, 0, 1))) {
         throw new Error('damaged snapshot');
       }
       const c = s.cpu as unknown as Record<string, unknown> | null;
@@ -335,6 +342,7 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
       vbls = s.vbls;
       wdFrames = s.wdFrames;
       resets = s.resets;
+      coinMask = isMs && (s.coinLock ?? (s.latch[6] ? 0 : 1)) ? 0x60 : 0;
     },
   };
 }
