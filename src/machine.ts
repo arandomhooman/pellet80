@@ -4,7 +4,7 @@
 // implements it (the Pac-Man board: PacMachine in src/board/machine.ts), and src/games.ts makes the machine for a game.
 // Board-neutral, with no runtime imports, so the boards and the app can both use it.
 import type { ChipPool } from './board/romset.ts';
-import type { WsgRegTuple } from './board/worklet-core.ts';
+import type { WsgFrame, WsgRegTuple } from './board/worklet-core.ts';
 import type { Settings } from './settings.ts';
 
 /** The games, by the id the app stores them under (the picker's data-game, the per-game storage keys). */
@@ -29,9 +29,10 @@ export type SoundSetup =
   | { kind: 'wsg'; waves: readonly (readonly number[])[] }
   | { kind: 'n15xx'; waves: readonly (readonly number[])[] };
 /** One video frame of a board's sound chip, as the sound driver posts it to the AudioWorklet, tagged by the chip.
- *  wsg: the register tuple src/board/worklet-core.ts synthesizes.
+ *  wsg: the registers and the frame's register writes, as src/board/machine.ts packs them (WsgFrame), or the register
+ *  tuple (WsgRegTuple), for src/board/worklet-core.ts.
  *  n15xx: the registers and the frame's register writes, as src/mappy/sound.ts packs them for src/mappy/n15xx-core.ts. */
-export type SoundFrame = { kind: 'wsg'; regs: WsgRegTuple } | { kind: 'n15xx'; regs: Uint32Array };
+export type SoundFrame = { kind: 'wsg'; regs: WsgFrame | WsgRegTuple } | { kind: 'n15xx'; regs: Uint32Array };
 
 /** What the bar and the SETTINGS screen offer only on a machine that has it. */
 export interface MachineFeatures {

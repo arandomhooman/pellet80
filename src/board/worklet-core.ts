@@ -13,6 +13,27 @@ const PHASES = 256;
 /** Packed WSG register snapshot for one video frame: [f0, f1, f2, v0, v1, v2, w0, w1, w2]. */
 export type WsgRegTuple = readonly [number, number, number, number, number, number, number, number, number];
 
+/** One video frame of the WSG with the register writes the program made in it, as the Pac-Man board's machine sends
+ *  it (src/board/machine.ts: wsgWords). An Int32Array, so the worklet tells it from the 9-number tuple and from the
+ *  15XX's Uint32Array:
+ *  [0] flags: bit 0 sound enabled at the end of the frame, bit 1 the frame's writes are logged, bits 8-15 how many;
+ *  [1..4] the 32 registers at the end of the frame, 4 bits each: register r in bits 4 (r & 7) to 4 (r & 7) + 3 of word
+ *  1 + (r >> 3);
+ *  [5..] the logged writes in the order made: the 192 kHz sample within the frame from which the write takes effect
+ *  (bits 16-27, 0-3168), the register (bits 8-15: 0-31, or WSG_ENABLE for the sound enable bit) and the value (bits
+ *  0-7: 0-15, or 0-1 for sound enable).
+ *  With a log, each write takes effect at its sample and the end-of-frame registers only put right anything the log
+ *  missed; without one, the registers take effect at the start of the frame, as a 9-number frame's do. */
+export type WsgFrame = Int32Array;
+export const WSG_ENABLED = 1;
+export const WSG_LOGGED = 2;
+/** Index of the first logged write in a frame. */
+export const WSG_LOG = 5;
+/** The register number a logged write of the sound enable bit (latch bit 1) carries. */
+export const WSG_ENABLE = 32;
+/** 192 kHz samples per video frame (50,688 CPU cycles of 16). */
+export const WSG_FRAME = 3168;
+
 /** A sound PROM's waveform table as setWaves() takes it: 8 rows (arrays or typed arrays) of 32 4-bit samples. */
 export type WaveTable = readonly ArrayLike<number>[];
 
@@ -26,9 +47,9 @@ export function isWaveTable(waves: unknown): waves is WaveTable {
   return true;
 }
 
-/** True for a WSG frame as the Pac-Man board makes it: 9 integers, the frequencies within 20 bits, the volumes 0-15
- *  and the waveform numbers not negative. synth() would turn anything else into NaN samples or a read past a
- *  waveform (a short tuple, a value that is not a number, a frequency of 2^20 or more). */
+/** True for a whole 9-number WSG frame: 9 integers, the frequencies within 20 bits, the volumes 0-15 and the waveform
+ *  numbers not negative. synth() would turn anything else into NaN samples or a read past a waveform (a short tuple,
+ *  a value that is not a number, a frequency of 2^20 or more). */
 export function isWsgFrame(d: unknown): d is WsgRegTuple {
   if (!Array.isArray(d) || d.length !== 9) return false;
   for (let i = 0; i < 9; i++) {
@@ -36,6 +57,24 @@ export function isWsgFrame(d: unknown): d is WsgRegTuple {
     if (typeof x !== 'number' || !Number.isInteger(x) || x < 0 || x > (i < 3 ? 0xfffff : i < 6 ? 15 : 0x7fffffff)) {
       return false;
     }
+  }
+  return true;
+}
+
+/** True for a whole logged WSG frame (WsgFrame): known flags, a count that matches the length (none without the
+ *  logged flag), and every write at a sample within the frame, in order, to a register that exists, with a value it
+ *  can hold. Anything else could read past the frame or a waveform. */
+export function isWsgLogFrame(d: unknown): d is WsgFrame {
+  if (!(d instanceof Int32Array) || d.length < WSG_LOG) return false;
+  const flags = d[0];
+  if ((flags & ~0xff03) !== 0) return false;
+  const count = (flags >>> 8) & 255;
+  if ((count !== 0 && (flags & WSG_LOGGED) === 0) || d.length !== WSG_LOG + count) return false;
+  let last = 0;
+  for (let i = WSG_LOG; i < d.length; i++) {
+    const w = d[i], at = w >>> 16, reg = (w >>> 8) & 255, val = w & 255;
+    if (at > WSG_FRAME || at < last || reg > WSG_ENABLE || val > (reg === WSG_ENABLE ? 1 : 15)) return false;
+    last = at;
   }
   return true;
 }
@@ -247,12 +286,31 @@ export abstract class StreamCore<F> {
   }
 }
 
+/** Which voice each WSG register sets (MAME's pacman_sound_w), or -1 for a register no voice reads. */
+const VOICE_OF = Int8Array.from({ length: 32 }, (_, r) =>
+  r === 0x05 ? 0 : r === 0x0a ? 1 : r === 0x0f ? 2 : r < 0x10 ? -1 : r === 0x10 ? 0 : Math.floor((r - 0x11) / 5));
+
 /** The Pac-Man board's Namco WSG: 3 voices, 8 waveforms of PROM 82s126.1m, computed as MAME 0.289's sound/namco.cpp
- *  does at 192 kHz (twice the chip's 96 kHz clock) and averaged in pairs to the 96 kHz raw rate. */
-export class WsgSynthCore extends StreamCore<WsgRegTuple> {
-  private acc = [0, 0, 0];
+ *  does at 192 kHz (twice the chip's 96 kHz clock) and averaged in pairs to the 96 kHz raw rate. It takes two kinds of
+ *  frame, which share the voices' counters: the 9-number tuple, whose registers hold for the whole frame, and the
+ *  logged frame (WsgFrame), whose writes take effect at their own samples. */
+export class WsgSynthCore extends StreamCore<WsgRegTuple | WsgFrame> {
+  /** Each voice's counter: 16 fraction bits and the 5-bit waveform position at 192 kHz. */
+  private readonly acc = new Int32Array(3);
   /** 8 AC-coupled waveforms (32 floats each), scaled by 1 / fullScale so vol * wave sums cleanly into [-1, 1]. */
   private waves: Float32Array[] | null = null;
+  /** The chip as logged frames leave it: its 32 registers, sound enable, and each voice's frequency, volume and
+   *  waveform as pacman_sound_w derives them from the registers. */
+  private readonly reg = new Uint8Array(32);
+  private readonly freq = new Int32Array(3);
+  private readonly vol = new Int32Array(3);
+  private readonly wave = new Int32Array(3);
+  private enabled = false;
+  /** The registers above are not the last frame's (a new core, a flush, or a 9-number frame since): the next logged
+   *  frame starts from its own end-of-frame registers. */
+  private fresh = true;
+  /** How far into the frame (192 kHz samples) each voice has been played. */
+  private readonly done = new Int32Array(3);
 
   constructor(rate: number, cushion = 4, max = 9, waves?: WaveTable | null) {
     super(WSG_RATE, SAMPLES_PER_FRAME, rate, cushion, max);
@@ -292,14 +350,22 @@ export class WsgSynthCore extends StreamCore<WsgRegTuple> {
   }
 
   protected resetVoices() {
-    this.acc[0] = 0; this.acc[1] = 0; this.acc[2] = 0;
+    this.acc.fill(0);
+    this.reg.fill(0);
+    this.freq.fill(0);
+    this.vol.fill(0);
+    this.wave.fill(0);
+    this.enabled = false;
+    this.fresh = true;
   }
 
   /** The three voices for one frame, with MAME's arithmetic: per 192 kHz sample a voice reads its waveform at counter
    *  bits 16-20, then adds its frequency to the 21-bit counter; a voice at volume 0 (or with sound disabled, which
    *  the frame gives as volume 0) holds its counter. Each pair of 192 kHz samples becomes one 96 kHz raw sample, as in
    *  the 15XX core. A frame with no waveforms or all volumes 0 is silent and moves no counter. */
-  protected synth(f: WsgRegTuple): boolean {
+  protected synth(f: WsgRegTuple | WsgFrame): boolean {
+    if (f instanceof Int32Array) return this.synthLogged(f);
+    this.fresh = true;
     const v0 = f[3], v1 = f[4], v2 = f[5];
     if (!this.waves || (v0 === 0 && v1 === 0 && v2 === 0)) return false;
     const raw = this.raw;
@@ -319,5 +385,100 @@ export class WsgSynthCore extends StreamCore<WsgRegTuple> {
       this.acc[ch] = a;
     }
     return true;
+  }
+
+  /** A logged frame, with MAME's rules: each write takes effect from its sample, and only when it changes the
+   *  register (4 bits); the voices' frequencies, volumes and waveforms come from the registers as pacman_sound_w
+   *  computes them (voice 0's frequency has 20 bits, the others 16 bits shifted up 4); while sound is disabled
+   *  nothing is generated and no counter moves. Then the registers and sound enable are brought to the frame's end
+   *  state, which only changes anything when the log missed a write (a watchdog reset clears the latch, a restored
+  *  game, a dropped frame). A frame without a log, or the first since a flush or a 9-number frame, starts from its
+   *  end state instead. */
+  private synthLogged(f: WsgFrame): boolean {
+    const logged = (f[0] & WSG_LOGGED) !== 0;
+    const count = logged ? Math.min((f[0] >>> 8) & 255, f.length - WSG_LOG) : 0;
+    if (!logged || this.fresh) this.settle(f);
+    this.fresh = false;
+    // does any voice sound in this frame: sound enabled at some point, and a voice with a volume at some point?
+    let on = this.enabled, loud = this.vol[0] !== 0 || this.vol[1] !== 0 || this.vol[2] !== 0;
+    for (let i = 0; i < count; i++) {
+      const w = f[WSG_LOG + i], reg = (w >>> 8) & 255;
+      if (reg === WSG_ENABLE) { if ((w & 1) !== 0) on = true; }
+      else if ((reg === 0x15 || reg === 0x1a || reg === 0x1f) && (w & 15) !== 0) loud = true;
+    }
+    if (!this.waves || !on || !loud) {
+      // nothing sounds and no counter moves; the registers still change
+      for (let i = 0; i < count; i++) {
+        const w = f[WSG_LOG + i];
+        this.write((w >>> 8) & 255, w & 255);
+      }
+      if (logged) this.settle(f);
+      return false;
+    }
+    this.raw.fill(0);
+    this.done.fill(0);
+    const done = this.done;
+    for (let i = 0; i < count; i++) {
+      const w = f[WSG_LOG + i], reg = (w >>> 8) & 255, val = w & 255, at = Math.min(WSG_FRAME, w >>> 16);
+      if (reg === WSG_ENABLE) {
+        if ((val !== 0) === this.enabled) continue;
+        for (let v = 0; v < 3; v++) {
+          if (at > done[v]) { this.play(v, done[v], at); done[v] = at; }
+        }
+        this.enabled = val !== 0;
+        continue;
+      }
+      if (reg > 31 || this.reg[reg] === val) continue;
+      const v = VOICE_OF[reg];
+      if (v >= 0 && at > done[v]) { this.play(v, done[v], at); done[v] = at; }
+      this.write(reg, val);
+    }
+    for (let v = 0; v < 3; v++) this.play(v, done[v], WSG_FRAME);
+    if (logged) this.settle(f);
+    return true;
+  }
+
+  /** Add voice v's 192 kHz samples [from, to) of this frame into `raw` (each pair averaged into one raw sample),
+   *  moving its counter on; nothing while sound is disabled or at volume 0. */
+  private play(v: number, from: number, to: number) {
+    const vol = this.vol[v];
+    if (!this.enabled || vol === 0 || to <= from) return;
+    const raw = this.raw, w = this.waves![this.wave[v]], inc = this.freq[v], g = vol * 0.5;
+    let a = this.acc[v], i = from;
+    if (i & 1) { raw[i >> 1] += w[a >>> 16] * g; a = (a + inc) & 0x1fffff; i++; }
+    for (; i + 1 < to; i += 2) {
+      const s0 = w[a >>> 16];
+      a = (a + inc) & 0x1fffff;
+      raw[i >> 1] += (s0 + w[a >>> 16]) * g;
+      a = (a + inc) & 0x1fffff;
+    }
+    if (i < to) { raw[i >> 1] += w[a >>> 16] * g; a = (a + inc) & 0x1fffff; }
+    this.acc[v] = a;
+  }
+
+  /** A register write as the chip takes it (WSG_ENABLE: the sound enable bit). */
+  private write(r: number, val: number) {
+    if (r === WSG_ENABLE) { this.enabled = val !== 0; return; }
+    if (r > 31) return;
+    const R = this.reg;
+    R[r] = val;
+    const v = VOICE_OF[r];
+    if (v < 0) return;
+    const k = r - 5 * v, b = 5 * v;
+    if (k === 0x05) this.wave[v] = val & 7;
+    else if (k === 0x15) this.vol[v] = val;
+    else if (k >= 0x10) {
+      this.freq[v] = (v === 0 ? R[0x10] : 0) | (R[b + 0x11] << 4) | (R[b + 0x12] << 8) | (R[b + 0x13] << 12) |
+        (R[b + 0x14] << 16);
+    }
+  }
+
+  /** Bring the registers and sound enable to a frame's end state, writing only the registers that differ. */
+  private settle(f: WsgFrame) {
+    for (let r = 0; r < 32; r++) {
+      const val = (f[1 + (r >> 3)] >>> ((r & 7) << 2)) & 15;
+      if (this.reg[r] !== val) this.write(r, val);
+    }
+    this.enabled = (f[0] & WSG_ENABLED) !== 0;
   }
 }

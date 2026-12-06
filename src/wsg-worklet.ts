@@ -4,16 +4,17 @@
 // Loaded via `import wsgWorkletUrl from './wsg-worklet.ts?worker&url'` so Vite bundles it into a standalone asset.
 //
 // Messages: 'flush'; { type: 'waves', waves } loads the WSG's waveforms and makes the WSG the chip that plays;
-// a 9-number array is one WSG frame; { type: 'n15xx', waves } loads the 15XX's waveforms and makes it the chip that
-// plays; a Uint32Array is one 15XX frame (src/mappy/n15xx-core.ts: N15xxFrame). A frame for the chip that is not
+// an Int32Array is one WSG frame with its register writes (src/board/worklet-core.ts: WsgFrame), and a 9-number
+// array one WSG frame of registers alone; { type: 'n15xx', waves } loads the 15XX's waveforms and makes it the chip
+// that plays; a Uint32Array is one 15XX frame (src/mappy/n15xx-core.ts: N15xxFrame). A frame for the chip that is not
 // playing is dropped.
 //
 // A setup message means a new game: both chips start from silence, with no queued frames, voices or resampler
 // history, whichever chip played before (the same chip included). Waveforms that are not 8 rows of 32 leave the chip
-// silent. A frame that is not whole (src/board/worklet-core.ts: isWsgFrame; src/mappy/n15xx-core.ts: isN15xxFrame)
-// is dropped like any other lost message, and any other message is ignored, so nothing the main thread posts throws
-// here or puts NaN in the output. The checks run once per message, never in process().
-import { WsgSynthCore, isWsgFrame, type WaveTable } from './board/worklet-core.ts';
+// silent. A frame that is not whole (src/board/worklet-core.ts: isWsgLogFrame, isWsgFrame; src/mappy/n15xx-core.ts:
+// isN15xxFrame) is dropped like any other lost message, and any other message is ignored, so nothing the main thread
+// posts throws here or puts NaN in the output. The checks run once per message, never in process().
+import { WsgSynthCore, isWsgFrame, isWsgLogFrame, type WaveTable } from './board/worklet-core.ts';
 import { N15xxSynthCore, isN15xxFrame } from './mappy/n15xx-core.ts';
 
 declare class AudioWorkletProcessor {
@@ -65,6 +66,8 @@ export class SynthRouter {
     if (d === 'flush') {
       this.wsg.flush();
       this.n15xx?.flush();
+    } else if (d instanceof Int32Array) {
+      if (this.active === this.wsg && isWsgLogFrame(d)) this.wsg.pushFrame(d);
     } else if (Array.isArray(d)) {
       if (this.active === this.wsg && isWsgFrame(d)) this.wsg.pushFrame(d);
     } else if (d instanceof Uint32Array) {

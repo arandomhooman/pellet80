@@ -140,8 +140,9 @@ export class LiveSound {
     }).finally(() => { this.streamOpening = false; });
   }
 
-  /** Post one 60.606 Hz frame of the sound chip to the AudioWorklet thread: the WSG's is its 9 integers, the 15XX's
-   *  its Uint32Array (registers and the frame's register writes). */
+  /** Post one 60.606 Hz frame of the sound chip to the AudioWorklet thread: the WSG's is its Int32Array (registers and
+   *  the frame's register writes) or its 9 integers, the 15XX's its Uint32Array (registers and the frame's register
+   *  writes). */
   pushFrame(f: SoundFrame) {
     if (!this.streamActive) return;
     switch (f.kind) {
