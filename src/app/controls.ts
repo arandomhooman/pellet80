@@ -179,12 +179,14 @@ function wireTouch() {
     else if (!m.inGame) return;   // start screens: COIN, then 1P / 2P
     m.dir = d;   // held, as a joystick left in that direction; as on screen (Machine mirrors it while flipped)
   };
-  const tap = () => {
+  // A tap on the picture skips the power-on self-test. It does not resume a paused game: a finger that brushes the
+  // screen must not start it again. RESUME, a swipe, the D-pad, the game's button and the Enter key resume.
+  const tap = (fromKey: boolean) => {
     const m = playable();
     if (!m) return;
     gesture();
     if (inPowerOnTest()) skipBoot();
-    else if (session.paused) setPaused(false);
+    else if (fromKey && session.paused) setPaused(false);
   };
   onReleaseHeld(setupInput(steer, tap, () => settings.swipe, (d) => { session.padDir = d; }));
 }

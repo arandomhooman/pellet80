@@ -391,8 +391,10 @@ export const SECTIONS = {
     h.expect(lsOps(o, 'pellet80.pac.resume').includes('set'), 'Back while paused saves the game');
     await p.tap('#screen');
     await p.pump(20);
-    o = await h.check('resume-tap');
-    h.expect(barOf(o) === 'play', 'a tap on the maze resumes');
+    o = await h.check('paused-tap');
+    h.expect(barOf(o) === 'paused', 'a tap on the maze leaves the game paused');
+    await p.click('#pauseBtn');
+    await p.pump(20);
     o = await h.check('back-play', { back: await h.back() });
     h.expect(o.extra.back === true && barOf(o) === 'paused', 'Back in play pauses and returns true');
     await p.eval('document.activeElement && document.activeElement.blur()');

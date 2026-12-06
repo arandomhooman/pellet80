@@ -880,10 +880,10 @@ export const MAPPY_SECTIONS = {
     // a press whose window loses focus (the notification shade, a call) may never see its finger lift: a blur, or
     // Android's own focus-loss call, lets go of everything held, and the next press of the button, the D-pad or the
     // maze works (pointer events made here, with ids no real touch has, and no pointerup for the first press)
-    const press = (sel, type, id) => p.eval(`(() => {
+    const press = (sel, type, id, dx = 0, dy = 0) => p.eval(`(() => {
       const el = document.querySelector('${sel}'), r = el.getBoundingClientRect();
       el.dispatchEvent(new PointerEvent('${type}', { pointerId: ${id}, pointerType: 'touch', isPrimary: true, bubbles: true,
-        cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+        cancelable: true, clientX: r.left + r.width / 2 + ${dx}, clientY: r.top + r.height / 2 + ${dy} }));
     })()`);
     const lit = (sel) => p.eval(`document.querySelector('${sel}').classList.contains('on')`);
     for (const [how, lose] of [['blur', `dispatchEvent(new Event('blur'))`], ['android', 'window.__pellet80Blur()']]) {
@@ -917,8 +917,13 @@ export const MAPPY_SECTIONS = {
       await press('#screen', 'pointerdown', 906);
       await press('#screen', 'pointerup', 906);
       await p.pump(2);
-      o = await h.check(`tap-after-${how}`, { paused });
-      h.expect(o.extra.paused === 'paused' && barOf(o) === 'play', `${how}: a finger on the maze when the window went: paused, and the next tap resumes (${o.extra.paused}, ${barOf(o)})`);
+      const tapped = await p.eval('document.body.dataset.bar');
+      await press('#screen', 'pointerdown', 907);
+      await press('#screen', 'pointermove', 907, 0, 70);
+      await press('#screen', 'pointerup', 907);
+      await p.pump(2);
+      o = await h.check(`swipe-after-${how}`, { paused, tapped });
+      h.expect(o.extra.paused === 'paused' && o.extra.tapped === 'paused' && barOf(o) === 'play', `${how}: a finger on the maze when the window went: paused, a tap leaves it paused, and the next swipe resumes (${o.extra.paused}, ${o.extra.tapped}, ${barOf(o)})`);
     }
     if (await h.dev()) {
       const inMaze = await h.mval('window.machine.inMaze');

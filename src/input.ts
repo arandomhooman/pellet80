@@ -124,13 +124,14 @@ export function setupGamepad(h: GamepadHandlers) {
   startLoop();
 }
 
-/** Keyboard (desktop testing), swipe-anywhere, and the on-screen D-pad all feed one callback. `swipeThreshold` is how
- *  far (CSS px) a finger must move before it counts as a swipe (SWIPE SENSITIVITY), read at every move. Returns a
+/** Keyboard (desktop testing), swipe-anywhere, and the on-screen D-pad all feed one callback. `onTap` gets a tap on
+ *  the page outside the controls (`fromKey` false) and the Enter and Space keys (`fromKey` true). `swipeThreshold` is
+ *  how far (CSS px) a finger must move before it counts as a swipe (SWIPE SENSITIVITY), read at every move. Returns a
  *  function that lets go of a swipe or D-pad press under way, for when its pointer's release will not come (each
  *  follows one pointer and takes no other press until it ends). */
 export function setupInput(
   onDir: (d: Dir) => void,
-  onTap: () => void,
+  onTap: (fromKey: boolean) => void,
   swipeThreshold: () => number = () => 14,
   onPadHold?: (d: Dir | -1) => void,
 ): () => void {
@@ -144,7 +145,7 @@ export function setupInput(
     if (e.key in keys) { onDir(keys[e.key]); e.preventDefault(); }
     else if (e.key === 'Enter' || e.key === ' ') {
       if ((e.target as Element | null)?.closest('button, a, input')) return;
-      onTap();
+      onTap(true);
     }
   });
 
@@ -166,7 +167,7 @@ export function setupInput(
   });
   const end = (e: PointerEvent) => {
     if (e.pointerId !== id) return;
-    if (!swiped) onTap();
+    if (!swiped) onTap(false);
     id = null;
   };
   addEventListener('pointerup', end);
