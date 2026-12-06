@@ -1,8 +1,10 @@
-// The Pac-Man board as the app's Machine (src/board/machine.ts), on blank ROMs (zero copyrighted bytes): the sound
-// frame's tuple, the lamps, saved states (round trip, foreign and damaged ones, the game events under way) and what
-// src/games.ts says about saves before a machine runs. Run via `npm test`.
-import { PAC_BOARD, PacMachine, type PacSnapshot } from '../src/board/machine.ts';
+// The Pac-Man board as the app's Machine (src/board/machine.ts), on blank ROMs and hand-written programs (zero
+// copyrighted bytes): the sound frame and the time of each sound write, the lamps, saved states (round trip, foreign
+// and damaged ones, the game events under way) and what src/games.ts says about saves before a machine runs. Run via
+// `npm test`.
+import { PAC_BOARD, PacMachine, WSG_MAX_WRITES, wsgWords, wsgWrite, type PacSnapshot } from '../src/board/machine.ts';
 import type { GamePack, PacGameKind } from '../src/board/romset.ts';
+import { WSG_ENABLE, WSG_ENABLED, WSG_FRAME, WSG_LOG, WSG_LOGGED } from '../src/board/worklet-core.ts';
 import { expectedRomCrc, isSnapshotOf } from '../src/games.ts';
 import type { GameKind, Machine } from '../src/machine.ts';
 import { DEFAULT_SETTINGS } from '../src/settings.ts';
@@ -30,23 +32,102 @@ const make = (kind: GameKind = 'pacman') => new PacMachine({ ...DEFAULT_SETTINGS
   check(m.soundSetup.kind === 'wsg' && m.soundSetup.waves.length === 8, 'the WSG waveforms are the sound setup');
 }
 
-// ---- the WSG frame: frequencies from their nibbles, volumes only with sound enabled, waveforms in 3 bits
+// ---- the WSG frame: the 32 registers and sound enable as the frame ends, and the frame's writes
 {
   const m = make();
   const R = m.board.sound;
   R.forEach((_, i) => { R[i] = (i * 7 + 3) & 15; });
-  const f0 = R[0x10] | (R[0x11] << 4) | (R[0x12] << 8) | (R[0x13] << 12) | (R[0x14] << 16);
-  const f1 = (R[0x16] << 4) | (R[0x17] << 8) | (R[0x18] << 12) | (R[0x19] << 16);
-  const f2 = (R[0x1b] << 4) | (R[0x1c] << 8) | (R[0x1d] << 12) | (R[0x1e] << 16);
-  const waves = [R[0x05] & 7, R[0x0a] & 7, R[0x0f] & 7];
+  const regsBack = (f: Int32Array) => Array.from({ length: 32 }, (_, r) => (f[1 + (r >> 3)] >>> ((r & 7) << 2)) & 15);
   const off = m.soundFrame();
-  check(off.kind === 'wsg' && JSON.stringify(off.regs) === JSON.stringify([f0, f1, f2, 0, 0, 0, ...waves]),
-    `sound disabled: frequencies and waveforms, no volume (${JSON.stringify(off.regs)})`);
+  check(off.kind === 'wsg' && off.regs instanceof Int32Array && off.regs.length === WSG_LOG && off.regs[0] === WSG_LOGGED &&
+    regsBack(off.regs).join() === Array.from(R).join(), `sound disabled: the registers, no write yet (${String(off.regs)})`);
   m.board.latch[1] = 1;
   const on = m.soundFrame();
-  check(Array.isArray(on.regs) && on.regs.length === 9 &&
-    JSON.stringify(on.regs) === JSON.stringify([f0, f1, f2, R[0x15], R[0x1a], R[0x1f], ...waves]),
-  `sound enabled: the volumes too (${JSON.stringify(on.regs)})`);
+  check(on.regs instanceof Int32Array && on.regs[0] === (WSG_LOGGED | WSG_ENABLED), `sound enabled (${String(on.regs)})`);
+  const writes = Array.from({ length: 256 }, (_, i) => wsgWrite(i, i & 31, 15));
+  const full = wsgWords(R, true, writes.slice(0, WSG_MAX_WRITES)), over = wsgWords(R, true, writes);
+  check(WSG_MAX_WRITES === 255 && full.length === WSG_LOG + 255 && full[0] === (WSG_ENABLED | WSG_LOGGED | (255 << 8)) &&
+    over.length === WSG_LOG && over[0] === WSG_ENABLED && regsBack(over).join() === Array.from(R).join(),
+  'a log of 255 writes goes; a longer one is left out and the frame goes without it');
+  check(wsgWrite(-1, 5, 3) === ((0 << 16) | 0x503) && wsgWrite(16, 0x10, 7) === ((1 << 16) | 0x1007) &&
+    wsgWrite(17, WSG_ENABLE, 1) === ((2 << 16) | 0x2001) && wsgWrite(50687, 0x1f, 15) === ((WSG_FRAME << 16) | 0x1f0f) &&
+    wsgWrite(50700, 0, 0) === (WSG_FRAME << 16), 'a write at cycle c takes effect from sample ceil(c / 16), within the frame');
+}
+
+// ---- the board's sound writes, each at the cycle MAME's Z80 makes it (z80.lst: a write at the start of its own
+//      3-cycle memory cycle), counted from the frame's first 192 kHz sample
+const programPack = (code: readonly number[], data: Record<number, number> = {}): GamePack => {
+  const pack = blankPack('pacman');
+  pack.views.pac.set(code);
+  for (const [a, v] of Object.entries(data)) pack.views.pac[Number(a)] = v;
+  return pack;
+};
+{
+  const m = new PacMachine({ ...DEFAULT_SETTINGS }, programPack([
+    0x31, 0xf0, 0x4f, //       0000 LD SP,4FF0       10 T
+    0x3e, 0x0b, //             0003 LD A,0B           7
+    0x32, 0x45, 0x50, //       0005 LD (5045),A      13  write at 10 of them
+    0x21, 0x50, 0x50, //       0008 LD HL,5050       10
+    0x77, //                   000B LD (HL),A         7  at 4
+    0x36, 0x07, //             000C LD (HL),07       10  at 7
+    0x21, 0x34, 0x12, //       000E LD HL,1234       10
+    0x22, 0x51, 0x50, //       0011 LD (5051),HL     16  at 10 and 13
+    0x01, 0x02, 0x01, //       0014 LD BC,0102       10
+    0xed, 0x43, 0x53, 0x50, // 0017 LD (5053),BC     20  at 14 and 17
+    0x21, 0x40, 0x00, //       001B LD HL,0040       10
+    0x11, 0x58, 0x50, //       001E LD DE,5058       10
+    0x01, 0x04, 0x00, //       0021 LD BC,0004       10
+    0xed, 0xb0, //             0024 LDIR             21 a byte, 16 the last; at 11
+    0x3e, 0x01, //             0026 LD A,01           7
+    0x32, 0x01, 0x50, //       0028 LD (5001),A      13  sound on, at 10
+    0x32, 0x09, 0x50, //       002B LD (5009),A      13  the same bit through a mirror: no change
+    0xaf, //                   002E XOR A             4
+    0x32, 0x01, 0x70, //       002F LD (7001),A      13  sound off, at 10
+    0x18, 0xfe, //             0032 JR 0032
+  ], { 0x40: 0x0c, 0x41: 0x0d, 0x42: 0x0e, 0x43: 0x0f }));
+  const seen: number[][] = [];
+  const hook = m.board.onSoundWrite!;
+  m.board.onSoundWrite = (reg, value, cycle) => { seen.push([reg, value, cycle]); hook(reg, value, cycle); };
+  m.frame();
+  const want = [[5, 11, 27], [0x10, 11, 44], [0x10, 7, 54], [0x11, 4, 77], [0x12, 2, 80], [0x13, 2, 107], [0x14, 1, 110],
+    [0x18, 12, 154], [0x19, 13, 175], [0x1a, 14, 196], [0x1b, 15, 217], [WSG_ENABLE, 1, 239], [WSG_ENABLE, 0, 269]];
+  check(JSON.stringify(seen) === JSON.stringify(want), `each write at MAME's cycle (${JSON.stringify(seen)})`);
+  const f = m.soundFrame().regs as Int32Array;
+  check(f.length === WSG_LOG + want.length && f[0] === (WSG_LOGGED | (want.length << 8)) &&
+    want.every(([r, v, c], i) => f[WSG_LOG + i] === wsgWrite(c, r, v)), `the frame carries them (${String(f)})`);
+  m.powerOn(false);
+  check((m.soundFrame().regs as Int32Array).length === WSG_LOG, 'powerOn: none of the last frame\'s writes');
+  const snap = m.snapshot();
+  m.frame();
+  check((m.soundFrame().regs as Int32Array).length === WSG_LOG + want.length, 'the next frame logs its own');
+  m.restore(snap);
+  check((m.soundFrame().regs as Int32Array).length === WSG_LOG, 'restore: none of the last frame\'s writes');
+}
+// a write every 42 cycles, over three frames: each at its cycle across the frame edges, and more than a log takes
+{
+  const m = new PacMachine({ ...DEFAULT_SETTINGS }, programPack([
+    0x31, 0xf0, 0x4f, //       0000 LD SP,4FF0       10 T
+    0xaf, //                   0003 XOR A             4
+    0x3c, //                   0004 INC A             4
+    0x32, 0x45, 0x50, //       0005 LD (5045),A      13  write at 10 of them
+    0x32, 0xc0, 0x50, //       0008 LD (50C0),A      13  the watchdog
+    0x18, 0xf7, //             000B JR 0004          12
+  ]));
+  let frame = 0, bad = 0, k = 0;
+  const hook = m.board.onSoundWrite!;
+  m.board.onSoundWrite = (reg, value, cycle) => {
+    if (reg !== 5 || value !== ((k + 1) & 15) || cycle + 50688 * frame !== 28 + 42 * k) bad++;
+    k++;
+    hook(reg, value, cycle);
+  };
+  let unlogged = 0;
+  for (frame = 0; frame < 3; frame++) {
+    m.frame();
+    const f = m.soundFrame().regs as Int32Array;
+    if (f.length === WSG_LOG && (f[0] & WSG_LOGGED) === 0 && ((f[1] >>> 20) & 15) === m.board.sound[5]) unlogged++;
+  }
+  check(bad === 0 && k > 3600, `${k} writes over three frames, each at its cycle (${bad} not)`);
+  check(unlogged === 3, 'a frame with more writes than its log takes goes without the log');
 }
 
 // ---- lamps and flip from the latch

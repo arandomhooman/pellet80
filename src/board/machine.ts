@@ -11,6 +11,33 @@ import { setGfxPack } from './gfx.ts';
 import { renderBoard, resetRenderCache } from './render.ts';
 import { buildGamePack, EXPECTED_VIEW_CRC, type GamePack, type PacGameKind } from './romset.ts';
 import { scoreTiles } from './score.ts';
+import { WSG_ENABLED, WSG_FRAME, WSG_LOG, WSG_LOGGED, type WsgFrame } from './worklet-core.ts';
+
+/** The most writes one frame's log carries; a longer log is left out (the frame's registers still go). */
+export const WSG_MAX_WRITES = 255;
+
+/** One logged sound write as the worklet takes it (worklet-core.ts: WsgFrame): (sample << 16) | (reg << 8) | value,
+ *  from the board's report (board.ts: onSoundWrite). A write at CPU cycle c of the frame takes effect from 192 kHz
+ *  sample ceil(c / 16) of the frame, as in MAME: there the write first brings the stream up to the sample its time
+ *  falls in, floor(c x 325,520,833,333 as x 192,000 / 1e18) from power-on, and 16 of MAME's cycles are 5.3 as short
+ *  of a sample, so that is ceil(c / 16) - 1 for every cycle below about 9e11 (3.5 days of play). Frames start on that
+ *  grid: frame n's first sample is 3,168 n, at cycle 50,688 n. A write the CPU makes after the frame's edge, in the
+ *  instruction that crosses it, is put on the frame's last sample boundary (3168). */
+export const wsgWrite = (cycle: number, reg: number, value: number): number =>
+  (Math.max(0, Math.min(WSG_FRAME, Math.ceil(cycle / 16))) << 16) | ((reg & 255) << 8) | (value & 255);
+
+/** Pack one frame for the worklet (worklet-core.ts: WsgFrame) from the 32 registers at the end of the frame, the
+ *  sound enable bit and the frame's writes in the order made (wsgWrite entries; null when the board does not log
+ *  them). A log longer than WSG_MAX_WRITES is left out: the frame then goes without one. */
+export function wsgWords(regs: ArrayLike<number>, enabled: boolean, writes: ArrayLike<number> | null = null): WsgFrame {
+  const logged = writes !== null && writes.length <= WSG_MAX_WRITES;
+  const count = logged ? writes.length : 0;
+  const out = new Int32Array(WSG_LOG + count);
+  out[0] = (enabled ? WSG_ENABLED : 0) | (logged ? WSG_LOGGED : 0) | (count << 8);
+  for (let r = 0; r < 32; r++) out[1 + (r >> 3)] |= (regs[r] & 15) << ((r & 7) << 2);
+  for (let i = 0; i < count; i++) out[WSG_LOG + i] = writes![i];
+  return out;
+}
 
 /** DSW1 as the board's switches would be set. The program reads DSW1 (coinage, lives, bonus, difficulty, ghost
  *  names) and the cabinet bit (IN1 bit 7) once, in task 0x14 (0x26D0) of its start-up after a reset, so on the
@@ -88,6 +115,8 @@ export class PacMachine implements Machine {
   private heldMin = [0, 0];   // frames each held start lasts at least
   /** The game events seen so far: a new machine has seen none. */
   private readonly seen = new PacEvents();
+  /** This frame's sound writes (wsgWrite). */
+  private readonly log: number[] = [];
 
   /** Power on `pack`'s game. Its tiles and colours become the ones drawn, from an empty picture cache. */
   constructor(settings: Settings, pack: GamePack) {
@@ -99,6 +128,9 @@ export class PacMachine implements Machine {
     setGfxPack(pack.gfx);
     resetRenderCache();
     this.board = createBoard(kind, pack.views);
+    this.board.onSoundWrite = (reg, value, cycle) => {
+      if (this.log.length <= WSG_MAX_WRITES) this.log.push(wsgWrite(cycle, reg, value));
+    };
     this.applySettings();
     this.board.powerOn();
   }
@@ -111,6 +143,7 @@ export class PacMachine implements Machine {
    *  back to the title screen). */
   powerOn(hidden: boolean) {
     this.board.powerOn();
+    this.log.length = 0;   // soundFrame() has the writes of the last frame run, and none has run since
     this.booted = false;
     this.justBooted = false;
     this.coins = 0;
@@ -182,6 +215,7 @@ export class PacMachine implements Machine {
     io.in1 = in1;
     io.dsw1 = dswOf(s);
     const resets = b.resets;
+    this.log.length = 0;
     b.runFrame();
     this.frames++;
     this.justBooted = false;
@@ -257,22 +291,9 @@ export class PacMachine implements Machine {
   /** The game events of the frame just run, each once. Call once after each frame(). */
   events(): readonly GameEvent[] { return this.seen.update(this.board.mem, this.inMaze); }
 
-  /** This frame's WSG registers (all 19 writes land at lines 224-227, so the value at the edge is the frame's), as
-   *  the worklet's tuple: the three voices' frequencies, volumes (0 while latch 1, sound enable, is clear) and
-   *  waveforms. */
-  soundFrame(): SoundFrame {
-    const R = this.board.sound, on = this.board.latch[1];
-    return {
-      kind: 'wsg',
-      regs: [
-        R[0x10] | (R[0x11] << 4) | (R[0x12] << 8) | (R[0x13] << 12) | (R[0x14] << 16),
-        (R[0x16] << 4) | (R[0x17] << 8) | (R[0x18] << 12) | (R[0x19] << 16),
-        (R[0x1b] << 4) | (R[0x1c] << 8) | (R[0x1d] << 12) | (R[0x1e] << 16),
-        on ? R[0x15] : 0, on ? R[0x1a] : 0, on ? R[0x1f] : 0,
-        R[0x05] & 7, R[0x0a] & 7, R[0x0f] & 7,
-      ],
-    };
-  }
+  /** This frame's WSG registers and sound enable bit (latch 1) as they stand at the edge, with the writes the program
+   *  made to them in the frame, each at the sample MAME applies it (wsgWords). */
+  soundFrame(): SoundFrame { return { kind: 'wsg', regs: wsgWords(this.board.sound, this.board.latch[1] === 1, this.log) }; }
 
   snapshot(): PacSnapshot {
     return { board: this.board.snapshot(), booted: this.booted, frames: this.frames };
@@ -286,6 +307,7 @@ export class PacMachine implements Machine {
       throw new Error('damaged snapshot');
     }
     this.board.restore(s.board);
+    this.log.length = 0;   // the same: no frame of this machine has run since
     this.booted = s.booted;
     this.frames = s.frames;
     this.sinceBoot = 100;

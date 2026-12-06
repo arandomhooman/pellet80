@@ -14,9 +14,12 @@
 // write.
 // Ms. Pac-Man: any access to 0x3FF8-0x3FFF selects the Ms. view, any access to the seven clear traps selects plain
 // Pac-Man; it starts set. The IM2 vector word is read through this map.
+// Sound: every write to the WSG registers and every change of the sound enable bit can be reported with its time
+// (onSoundWrite), so the synthesizer can apply each one at MAME's sample (src/board/worklet-core.ts).
 import { createZ80, type Z80, type Z80State } from '../z80/z80.mjs';
 import type { GameKind } from '../machine.ts';
 import { applySpeedupPatch, type RomViews } from './romset.ts';
+import { WSG_ENABLE } from './worklet-core.ts';
 
 export const LINE_T = 192, FRAME_T = 264 * LINE_T, VBL_T = 224 * LINE_T;
 /** The main loop's idle poll (ld hl,(#4c82); ld a,(hl); and a; jp m,#238d): 37 T and R + 4 a pass. */
@@ -102,6 +105,11 @@ export interface Board {
   readonly resets: number;         // watchdog resets so far
   /** Frames since the last watchdog kick. */
   readonly wdFrames: number;
+  /** Called on every write to a WSG register (reg 0-31 for 0x5040-0x505F in any mirror, value its low 4 bits as the
+   *  register keeps them) and on every change of the sound enable bit (latch bit 1: reg WSG_ENABLE, value 0 or 1),
+   *  with the CPU cycle at which MAME's Z80 makes that write, counted from the start of the frame's first 192 kHz
+   *  sample, one cycle after the VBLANK edge the frame starts at. null by default. */
+  onSoundWrite: ((reg: number, value: number, cycle: number) => void) | null;
   /** Run to the next VBLANK edge (the moment MAME draws the frame), skipping exact idle-loop passes. */
   runFrame(): void;
   /** Toggle the classic 1980s `pacfast.6f` speedup chip patch on this board's ROM views. */
@@ -171,22 +179,69 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
     const lo = a & 0xff;
     if (lo < 0x40) {
       const k = lo & 7, bit = val & 1;
+      if (k === 1 && bit !== latch[1] && onSoundWrite !== null) onSoundWrite(WSG_ENABLE, bit, soundCycle(a));
       latch[k] = bit;
       if (k === 0) {
         irqEnable = bit;
         if (!bit) cpu.irq(0);
       }
-    } else if (lo < 0x60) sound[lo - 0x40] = val & 0x0f;
-    else if (lo < 0x70) spriteXY[lo - 0x60] = val;
+    } else if (lo < 0x60) {
+      const v = val & 0x0f;
+      sound[lo - 0x40] = v;
+      if (onSoundWrite !== null) onSoundWrite(lo - 0x40, v, soundCycle(a));
+    } else if (lo < 0x70) spriteXY[lo - 0x60] = val;
     else if (lo >= 0xc0) wdFrames = 0;
   }
-  // The Ms. Pac-Man bus checks every ROM access against the latch traps; the plain board skips that.
+
+  // ---- the time of a sound write
+  let onSoundWrite: Board['onSoundWrite'] = null;
+  /** The last two bytes the CPU fetched as opcodes (M1 cycles: a prefix, then the opcode after it). */
+  let op0 = 0, op1 = 0;
+  /** What the CPU would read at `a`, without the Ms. Pac-Man traps. */
+  const peek = (a: number) => ((a & 0x4000) ? ioRead(a) : view[a]);
+  /** The cycle of the write to `a` (masked to 0x5FFF) being made, as MAME's Z80 makes it, from the start of the
+   *  frame's first 192 kHz sample. The core has already counted the whole instruction when it writes (z80.mjs adds an
+   *  instruction's T-states before running it, and a repeat's 5 after), while MAME's Z80 (z80.lst) makes each write at
+   *  the start of its own 3-cycle memory cycle. So the write comes 3 cycles before the end of the instruction for
+   *  every instruction that writes once (LD (nn),A, LD (HL),r, LD (HL),n, LD (IX+d),r and the others); 5 before it for
+   *  LDI, LDD, LDIR and LDDR, whose 2 internal cycles follow the write; and for LD (nn),HL, LD (nn),IX, LD (nn),IY and
+   *  ED's LD (nn),rr, 6 before it for the low byte at nn and 3 for the high byte. The three programs write the sound
+   *  registers and the latch with LDIR, LD (nn),A, LD (HL),A and LD (HL),n, and MAME's write log has every one of
+   *  those writes on the cycle this gives (test/refcheck/pac-sound.mjs). Writes through the stack (PUSH, CALL, RST,
+   *  EX (SP),HL, an interrupt) are taken as 3 cycles before the end too, which is not MAME's time for them; no program
+   *  puts its stack on the sound registers. Each frame's VBLANK edge is FIRST_VBL cycles after the frame's first
+   *  sample (MAME's cycle runs a little long), so the frame starts at nextVbl - FIRST_VBL. */
+  function soundCycle(a: number): number {
+    let lag = -3;
+    if (op0 === 0xed) {
+      if ((op1 & 0xe7) === 0xa0) lag = -5;
+      else if ((op1 & 0xcf) === 0x43 && a === operandWord()) lag = -6;
+    } else if (op1 === 0x22 && a === operandWord()) lag = -6;
+    return cpu.t + lag - nextVbl + FIRST_VBL;
+  }
+  /** The word the instruction being run took as its operand nn (the two bytes before PC), masked as a write is. */
+  const operandWord = () => (peek((cpu.pc - 2) & 0xffff) | (peek((cpu.pc - 1) & 0xffff) << 8)) & 0x5fff;
+
+  // The Ms. Pac-Man bus checks every ROM access against the latch traps; the plain board skips that. Each opcode fetch
+  // is kept for soundCycle().
   const bus = isMs ? {
     read(a: number) {
       if (a & 0x4000) return ioRead(a);
       const k = trap[a];
       if (k !== 0) trapHit(k);
       return view[a];
+    },
+    fetch(a: number) {
+      let v: number;
+      if (a & 0x4000) v = ioRead(a);
+      else {
+        const k = trap[a];
+        if (k !== 0) trapHit(k);
+        v = view[a];
+      }
+      op0 = op1;
+      op1 = v;
+      return v;
     },
     write(a: number, val: number) {
       if (a & 0x4000) { ioWrite(a, val); return; }
@@ -198,6 +253,12 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
     ack: () => vector,
   } : {
     read(a: number) { return (a & 0x4000) ? ioRead(a) : pacRom[a]; },
+    fetch(a: number) {
+      const v = (a & 0x4000) ? ioRead(a) : pacRom[a];
+      op0 = op1;
+      op1 = v;
+      return v;
+    },
     write(a: number, val: number) { if (a & 0x4000) ioWrite(a, val); },
     input: () => 0,
     output: (p: number, val: number) => { if ((p & 0xff) === 0) vector = val; },
@@ -294,6 +355,8 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
     get vbls() { return vbls; },
     get resets() { return resets; },
     get wdFrames() { return wdFrames; },
+    get onSoundWrite() { return onSoundWrite; },
+    set onSoundWrite(fn) { onSoundWrite = fn; },
     runFrame, setSpeedup, powerOn,
     snapshot(): BoardSnapshot {
       return {

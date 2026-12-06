@@ -164,15 +164,19 @@
     return lsDel.call(this, k);
   };
 
-  // WSG frames posted to the worklet: real or fake, any MessagePort carrying 9-integer tuples. The 15XX's frames are
-  // Uint32Arrays (registers, then the frame's register writes) and its set-up is { type: 'n15xx', waves }; they are
-  // counted apart, and observe() reports them only once one has been seen.
+  // WSG frames posted to the worklet: real or fake, any MessagePort carrying Int32Arrays (registers, then the frame's
+  // register writes) or 9-integer tuples. The 15XX's frames are Uint32Arrays (registers, then the frame's register
+  // writes) and its set-up is { type: 'n15xx', waves }; they are counted apart, and observe() reports them only once
+  // one has been seen.
   const wsg = { frames: 0, hash: 2166136261, flushes: 0, waves: 0, other: 0 };
   const n15xx = { frames: 0, hash: 2166136261, words: 0, setups: 0, seen: false };
   const recordPortMessage = (m) => {
     if (Array.isArray(m) && m.length === 9) {
       wsg.frames++;
       for (const v of m) wsg.hash = Math.imul(wsg.hash ^ (v & 0xffff), 16777619) >>> 0;
+    } else if (m instanceof Int32Array) {
+      wsg.frames++;
+      for (const v of m) wsg.hash = Math.imul(wsg.hash ^ v, 16777619) >>> 0;
     } else if (m instanceof Uint32Array) {
       n15xx.seen = true;
       n15xx.frames++;
