@@ -55,7 +55,10 @@
 //     reads it), each frame's soundFrame() word for word against the frame made from iolog.bin and io.bin with the
 //     model's sample rule. Every write that changes a register or sound enable must be on the same 192 kHz sample, in
 //     the same order, with the same value. When any frame differs, the board's frames are also rendered and compared
-//     with the timed model, to give what the difference costs.
+//     with the timed model, to give what the difference costs. A scenario's patch.txt patches the program as the
+//     lockstep tool does, except that a patch holding exactly the SPEEDUP MOD's bytes goes in as that setting. The
+//     reference follows sound enable from the program's writes alone, and a watchdog reset clears the latch without a
+//     write, so a recording with a watchdog reset fails this gate.
 //
 // Exit code 0 when every gate passes (thresholds in GATE below), 1 when one fails, 2 on bad arguments. Nothing from the
 // ROMs or dumps is written anywhere but --out (numbers only).
