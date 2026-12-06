@@ -38,8 +38,9 @@ The thresholds are the `GATE` table at the top of `sound.mjs`, with a comment on
 
 ## The Pac-Man board
 
-`pac-sound.mjs` measures the Pac-Man board's 3-voice WSG (`WsgSynthCore` in `src/board/worklet-core.ts`) the same
-way, on recordings of Pac-Man, Ms. Pac-Man and Pac-Man Plus with `io.bin`, `iolog.bin` and a 192 kHz `sound.wav`.
+`pac-sound.mjs` measures the Pac-Man board's 3-voice WSG (`WsgSynthCore` in `src/board/worklet-core.ts`) and the
+board's log of its sound writes that feeds it, on recordings of Pac-Man, Ms. Pac-Man and Pac-Man Plus with `io.bin`,
+`iolog.bin` and a 192 kHz `sound.wav`. It also runs the app's board on each recording's inputs, from the ROM zips.
 
 ```sh
 node test/refcheck/pac-sound.mjs --roms <dir of ROM zips> --dumps <dir> [--dumps <dir> ...] \
@@ -52,15 +53,20 @@ table in the file.
 What was measured, on 12 recordings (2,475 s):
 
 - A literal model of MAME's WSG, driven by the logged writes at their times, equals MAME's 192 kHz recording in
-  every one of 475,153,932 samples.
-- The app's register packing equals MAME's voice parameters on every frame, and its waveform PROM decode equals
-  MAME's in 256 of 256 entries.
-- Pitch on steady notes is within 0.05 cent of MAME's, and level within 0.02 dB.
-- On the same once-per-frame registers the synthesizer scores 42.6 to 49.2 dB signal-to-error against MAME's
-  arithmetic at 192 kHz.
-- The waveform is not MAME's sample for sample. The board hands over the registers once per frame, at VBLANK, so
-  each change takes effect 0.05 to 0.22 ms earlier than in MAME and the voices' phases drift. Loudness per frame
-  stays within 0.71 dB (95th percentile) where no two voices share a pitch, and within 2.62 dB where they do.
+  every one of 475,153,932 samples. In that model a write at CPU cycle c is heard from sample ceil(c / 16), as the
+  app takes it, for all 2,766,385 logged writes.
+- The board, run on each recording's inputs, sends the same sound frames as MAME's write log gives, word for word,
+  in all 150,000 frames: each of 149,603 writes that change a register or sound enable takes effect on MAME's
+  sample.
+- Fed those frames, the synthesizer's raw samples equal MAME's arithmetic averaged in pairs, to within 3.1e-5 of a
+  voice-sum unit (float rounding). Its output scores 42.4 to 45.9 dB signal-to-error against MAME's chip without
+  its DC offset in the play and DIP switch recordings, and 44.4 to 45.2 dB in test mode. What remains is the 96 kHz
+  raw rate.
+- Pitch on steady notes is within 0.005 cent of MAME's, level within 0.01 dB, and loudness per frame within 0.005 dB
+  at the 95th percentile, also where two voices share a pitch. The waveform PROM decode equals MAME's in 256 of 256
+  entries.
+- MAME applies a sound enable change from its last stream update and the app at the write. In the recordings no voice
+  had a volume in between, at any of the 48 changes, so the two give the same samples.
 - The app removes each waveform's DC offset and uses its own output level, both on purpose.
 
 ## Making the references

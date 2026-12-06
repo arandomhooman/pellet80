@@ -110,7 +110,7 @@ The Pac-Man board:
 
 - RAM, sound registers, CPU registers and the cycle count match on every frame of 22 recorded game scenarios (183,460 frames).
 - The picture matches MAME's screenshots pixel for pixel on 21,230 frames.
-- The sound has MAME's pitch within 0.05 cent and its level within 0.02 dB. The waveform is not matched sample for sample, because the app reads the sound registers once per frame.
+- The sound follows MAME's waveforms, at 42 to 46 dB signal-to-error against a model of MAME's sound chip. The board times each sound register write as MAME does, and every write in the recordings takes effect on MAME's sample.
 - Two differences remain. After a watchdog reset, which follows a crash of the game program, the board runs a few cycles later than MAME. Two undocumented flag bits of the SCF and CCF instructions follow an older rule. Neither shows in any recording of normal play.
 
 The reference is MAME, not a real arcade board. The full method is in [test/lockstep/README.md](test/lockstep/README.md#everything-that-was-checked).

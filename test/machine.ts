@@ -39,19 +39,23 @@ const make = (kind: GameKind = 'pacman') => new PacMachine({ ...DEFAULT_SETTINGS
   R.forEach((_, i) => { R[i] = (i * 7 + 3) & 15; });
   const regsBack = (f: Int32Array) => Array.from({ length: 32 }, (_, r) => (f[1 + (r >> 3)] >>> ((r & 7) << 2)) & 15);
   const off = m.soundFrame();
-  check(off.kind === 'wsg' && off.regs instanceof Int32Array && off.regs.length === WSG_LOG && off.regs[0] === WSG_LOGGED &&
-    regsBack(off.regs).join() === Array.from(R).join(), `sound disabled: the registers, no write yet (${String(off.regs)})`);
+  check(off.kind === 'wsg' && off.regs instanceof Int32Array && off.regs.length === WSG_LOG &&
+    off.regs[0] === WSG_LOGGED && regsBack(off.regs).join() === Array.from(R).join(),
+  `sound disabled: the registers, no write yet (${String(off.regs)})`);
   m.board.latch[1] = 1;
   const on = m.soundFrame();
-  check(on.regs instanceof Int32Array && on.regs[0] === (WSG_LOGGED | WSG_ENABLED), `sound enabled (${String(on.regs)})`);
+  check(on.regs instanceof Int32Array && on.regs[0] === (WSG_LOGGED | WSG_ENABLED),
+    `sound enabled (${String(on.regs)})`);
   const writes = Array.from({ length: 256 }, (_, i) => wsgWrite(i, i & 31, 15));
   const full = wsgWords(R, true, writes.slice(0, WSG_MAX_WRITES)), over = wsgWords(R, true, writes);
-  check(WSG_MAX_WRITES === 255 && full.length === WSG_LOG + 255 && full[0] === (WSG_ENABLED | WSG_LOGGED | (255 << 8)) &&
-    over.length === WSG_LOG && over[0] === WSG_ENABLED && regsBack(over).join() === Array.from(R).join(),
+  check(WSG_MAX_WRITES === 255 && full.length === WSG_LOG + 255 &&
+    full[0] === (WSG_ENABLED | WSG_LOGGED | (255 << 8)) && over.length === WSG_LOG && over[0] === WSG_ENABLED &&
+    regsBack(over).join() === Array.from(R).join(),
   'a log of 255 writes goes; a longer one is left out and the frame goes without it');
   check(wsgWrite(-1, 5, 3) === ((0 << 16) | 0x503) && wsgWrite(16, 0x10, 7) === ((1 << 16) | 0x1007) &&
-    wsgWrite(17, WSG_ENABLE, 1) === ((2 << 16) | 0x2001) && wsgWrite(50687, 0x1f, 15) === ((WSG_FRAME << 16) | 0x1f0f) &&
-    wsgWrite(50700, 0, 0) === (WSG_FRAME << 16), 'a write at cycle c takes effect from sample ceil(c / 16), within the frame');
+    wsgWrite(17, WSG_ENABLE, 1) === ((2 << 16) | 0x2001) &&
+    wsgWrite(50687, 0x1f, 15) === ((WSG_FRAME << 16) | 0x1f0f) && wsgWrite(50700, 0, 0) === (WSG_FRAME << 16),
+  'a write at cycle c takes effect from sample ceil(c / 16), within the frame');
 }
 
 // ---- the board's sound writes, each at the cycle MAME's Z80 makes it (z80.lst: a write at the start of its own
@@ -89,8 +93,9 @@ const programPack = (code: readonly number[], data: Record<number, number> = {})
   const hook = m.board.onSoundWrite!;
   m.board.onSoundWrite = (reg, value, cycle) => { seen.push([reg, value, cycle]); hook(reg, value, cycle); };
   m.frame();
-  const want = [[5, 11, 27], [0x10, 11, 44], [0x10, 7, 54], [0x11, 4, 77], [0x12, 2, 80], [0x13, 2, 107], [0x14, 1, 110],
-    [0x18, 12, 154], [0x19, 13, 175], [0x1a, 14, 196], [0x1b, 15, 217], [WSG_ENABLE, 1, 239], [WSG_ENABLE, 0, 269]];
+  const want = [[5, 11, 27], [0x10, 11, 44], [0x10, 7, 54], [0x11, 4, 77], [0x12, 2, 80], [0x13, 2, 107],
+    [0x14, 1, 110], [0x18, 12, 154], [0x19, 13, 175], [0x1a, 14, 196], [0x1b, 15, 217], [WSG_ENABLE, 1, 239],
+    [WSG_ENABLE, 0, 269]];
   check(JSON.stringify(seen) === JSON.stringify(want), `each write at MAME's cycle (${JSON.stringify(seen)})`);
   const f = m.soundFrame().regs as Int32Array;
   check(f.length === WSG_LOG + want.length && f[0] === (WSG_LOGGED | (want.length << 8)) &&

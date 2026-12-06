@@ -293,7 +293,9 @@ export class PacMachine implements Machine {
 
   /** This frame's WSG registers and sound enable bit (latch 1) as they stand at the edge, with the writes the program
    *  made to them in the frame, each at the sample MAME applies it (wsgWords). */
-  soundFrame(): SoundFrame { return { kind: 'wsg', regs: wsgWords(this.board.sound, this.board.latch[1] === 1, this.log) }; }
+  soundFrame(): SoundFrame {
+    return { kind: 'wsg', regs: wsgWords(this.board.sound, this.board.latch[1] === 1, this.log) };
+  }
 
   snapshot(): PacSnapshot {
     return { board: this.board.snapshot(), booted: this.booted, frames: this.frames };

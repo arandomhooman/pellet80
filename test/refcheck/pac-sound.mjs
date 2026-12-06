@@ -113,15 +113,17 @@ const GATE = {
   enableSounding: 0,           // sound enable changes with a voice at a volume between MAME's last update and the write
   packing: 1.0,                // fraction of leg A frames that pass isWsgLogFrame and equal the frame made with the
                                // model's sample rule
-  rawMax: 0.01,                // largest |app raw - the timed model's pairs| in voice-sum units (full scale 3 x 15 x 8 = 360)
-  serSynthesis: 40,            // dB, the app vs the timed model without DC, and the 96 kHz rate step (measured 42.6-49.2
-                               // with the registers once per frame)
+  rawMax: 0.01,                // largest |app raw - the timed model's pairs| in voice-sum units (full scale
+                               // 3 x 15 x 8 = 360)
+  serSynthesis: 40,            // dB, the app vs the timed model without DC, and the 96 kHz rate step (measured
+                               // 42.6 to 49.2 with the registers once per frame)
   serResamp: 80,               // dB to 16 kHz, the app's 48 kHz output vs its raw 96 kHz samples (measured 88.9-93.4)
   levelDb: 0.25,               // |level difference| of every step and of the app vs MAME without DC, after the app's scale
-  frameLoud95: 1.5,            // dB, p95 of |loudness difference| per frame with sound, the app's raw samples vs the timed
-                               // model's pairs, frames where no two voices share a pitch and none is under 60 Hz (0.08-0.71
-                               // measured with the registers once per frame)
-  frameLoudShared95: 1.0,      // dB, the same where two voices share a pitch (2.17-2.62 with the registers once per frame)
+  frameLoud95: 1.5,            // dB, p95 of |loudness difference| per frame with sound, the app's raw samples vs the
+                               // timed model's pairs, frames where no two voices share a pitch and none is under 60 Hz
+                               // (0.08 to 0.71 measured with the registers once per frame)
+  frameLoudShared95: 1.0,      // dB, the same where two voices share a pitch (2.17 to 2.62 with the registers once
+                               // per frame)
   boardWrites: 1.0,            // fraction of the writes that change a register or sound enable which the board puts on
                                // MAME's sample, in MAME's order, with MAME's value
   pitchGap: 0.5,               // cents, |app - MAME| on steady notes, each voice played alone, same estimator and window
