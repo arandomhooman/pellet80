@@ -70,7 +70,7 @@ import { join, basename, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { unzip } from '../../src/board/zip.ts';
 import { PacMachine, wsgWords, wsgWrite } from '../../src/board/machine.ts';
-import { buildGamePack, importRomBuffers, isGameReady } from '../../src/board/romset.ts';
+import { applySpeedupPatch, buildGamePack, importRomBuffers, isGameReady } from '../../src/board/romset.ts';
 import { DEFAULT_SETTINGS } from '../../src/settings.ts';
 
 // ---- arguments ----------------------------------------------------------------------------------------------------
@@ -568,13 +568,33 @@ function applyPatch(views, text) {
   }
   return { pac, ms };
 }
+/** The views with the app's SPEEDUP MOD on, as the board's setSpeedup(true) makes them (src/board/board.ts). */
+function speedupViews(views) {
+  const pac = new Uint8Array(views.pac), ms = views.ms === views.pac ? pac : new Uint8Array(views.ms);
+  applySpeedupPatch(pac, true, pac[0x1ffd]);
+  if (ms !== pac) applySpeedupPatch(ms, true, ms[0x1ffd]);
+  return { pac, ms };
+}
+const sameBytes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+const SPEEDUP_KEY = { pacman: 'speedupPac', mspac: 'speedupMs', pacplus: 'speedupPlus' };
 /** The app's machine (default settings, its own hook and log) run on the scenario's switches for sc.n frames: each
- *  frame's soundFrame(). The switches go straight to the board, as the lockstep tool sets them. */
+ *  frame's soundFrame(). The switches go straight to the board, as the lockstep tool sets them. PacMachine sets the
+ *  board's SPEEDUP MOD from its settings as it starts, and ORIGINAL puts back the move step's byte but keeps the
+ *  checksum byte it finds, so a patched program would fail its ROM test. A patch that holds exactly the SPEEDUP MOD's
+ *  bytes therefore goes in as that setting, as the app applies it. */
 function boardFrames(sc, pack) {
-  const kind = SETS[sc.set];
+  const kind = SETS[sc.set], settings = { ...DEFAULT_SETTINGS };
   const patch = join(sc.dir, 'patch.txt');
-  const views = existsSync(patch) ? applyPatch(pack.views, readFileSync(patch, 'utf8')) : pack.views;
-  const m = new PacMachine({ ...DEFAULT_SETTINGS }, { ...pack, views });
+  let views = pack.views;
+  if (existsSync(patch)) {
+    views = applyPatch(pack.views, readFileSync(patch, 'utf8'));
+    const fast = speedupViews(pack.views);
+    if (sameBytes(fast.pac, views.pac) && sameBytes(fast.ms, views.ms)) {
+      views = pack.views;
+      settings[SPEEDUP_KEY[kind]] = true;
+    }
+  }
+  const m = new PacMachine(settings, { ...pack, views });
   const player = new InputPlayer(parseInputs(readFileSync(join(sc.dir, 'scenario.txt'), 'utf8')));
   const run = m.board.runFrame;
   m.board.runFrame = () => { Object.assign(m.board.io, player.io(kind)); run(); };
