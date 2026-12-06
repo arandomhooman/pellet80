@@ -75,27 +75,28 @@ const programPack = (code: readonly number[], data: Record<number, number> = {})
     0x77, //                   000B LD (HL),A         7  at 4
     0x36, 0x07, //             000C LD (HL),07       10  at 7
     0x21, 0x34, 0x12, //       000E LD HL,1234       10
-    0x22, 0x51, 0x50, //       0011 LD (5051),HL     16  at 10 and 13
-    0x01, 0x02, 0x01, //       0014 LD BC,0102       10
-    0xed, 0x43, 0x53, 0x50, // 0017 LD (5053),BC     20  at 14 and 17
-    0x21, 0x40, 0x00, //       001B LD HL,0040       10
-    0x11, 0x58, 0x50, //       001E LD DE,5058       10
-    0x01, 0x04, 0x00, //       0021 LD BC,0004       10
-    0xed, 0xb0, //             0024 LDIR             21 a byte, 16 the last; at 11
-    0x3e, 0x01, //             0026 LD A,01           7
-    0x32, 0x01, 0x50, //       0028 LD (5001),A      13  sound on, at 10
-    0x32, 0x09, 0x50, //       002B LD (5009),A      13  the same bit through a mirror: no change
-    0xaf, //                   002E XOR A             4
-    0x32, 0x01, 0x70, //       002F LD (7001),A      13  sound off, at 10
-    0x18, 0xfe, //             0032 JR 0032
+    0xcb, 0xed, //             0011 SET 5,L           8  (its opcode byte is ED, like a prefix)
+    0x22, 0x51, 0x50, //       0013 LD (5051),HL     16  at 10 and 13
+    0x01, 0x02, 0x01, //       0016 LD BC,0102       10
+    0xed, 0x43, 0x53, 0x50, // 0019 LD (5053),BC     20  at 14 and 17
+    0x21, 0x40, 0x00, //       001D LD HL,0040       10
+    0x11, 0x58, 0x50, //       0020 LD DE,5058       10
+    0x01, 0x04, 0x00, //       0023 LD BC,0004       10
+    0xed, 0xb0, //             0026 LDIR             21 a byte, 16 the last; at 11
+    0x3e, 0x01, //             0028 LD A,01           7
+    0x32, 0x01, 0x50, //       002A LD (5001),A      13  sound on, at 10
+    0x32, 0x09, 0x50, //       002D LD (5009),A      13  the same bit through a mirror: no change
+    0xaf, //                   0030 XOR A             4
+    0x32, 0x01, 0x70, //       0031 LD (7001),A      13  sound off, at 10
+    0x18, 0xfe, //             0034 JR 0034
   ], { 0x40: 0x0c, 0x41: 0x0d, 0x42: 0x0e, 0x43: 0x0f }));
   const seen: number[][] = [];
   const hook = m.board.onSoundWrite!;
   m.board.onSoundWrite = (reg, value, cycle) => { seen.push([reg, value, cycle]); hook(reg, value, cycle); };
   m.frame();
-  const want = [[5, 11, 27], [0x10, 11, 44], [0x10, 7, 54], [0x11, 4, 77], [0x12, 2, 80], [0x13, 2, 107],
-    [0x14, 1, 110], [0x18, 12, 154], [0x19, 13, 175], [0x1a, 14, 196], [0x1b, 15, 217], [WSG_ENABLE, 1, 239],
-    [WSG_ENABLE, 0, 269]];
+  const want = [[5, 11, 27], [0x10, 11, 44], [0x10, 7, 54], [0x11, 4, 85], [0x12, 2, 88], [0x13, 2, 115],
+    [0x14, 1, 118], [0x18, 12, 162], [0x19, 13, 183], [0x1a, 14, 204], [0x1b, 15, 225], [WSG_ENABLE, 1, 247],
+    [WSG_ENABLE, 0, 277]];
   check(JSON.stringify(seen) === JSON.stringify(want), `each write at MAME's cycle (${JSON.stringify(seen)})`);
   const f = m.soundFrame().regs as Int32Array;
   check(f.length === WSG_LOG + want.length && f[0] === (WSG_LOGGED | (want.length << 8)) &&

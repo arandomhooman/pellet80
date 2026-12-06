@@ -213,10 +213,14 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
    *  sample (MAME's cycle runs a little long), so the frame starts at nextVbl - FIRST_VBL. */
   function soundCycle(a: number): number {
     let lag = -3;
-    if (op0 === 0xed) {
+    // 0x22 first: a 0xED before it can be the opcode of the instruction before (SET 5,L is CB ED), and the ED and
+    // CB pages' 0x22 do not write
+    if (op1 === 0x22) {
+      if (a === operandWord()) lag = -6;
+    } else if (op0 === 0xed) {
       if ((op1 & 0xe7) === 0xa0) lag = -5;
       else if ((op1 & 0xcf) === 0x43 && a === operandWord()) lag = -6;
-    } else if (op1 === 0x22 && a === operandWord()) lag = -6;
+    }
     return cpu.t + lag - nextVbl + FIRST_VBL;
   }
   /** The word the instruction being run took as its operand nn (the two bytes before PC), masked as a write is. */

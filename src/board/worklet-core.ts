@@ -392,7 +392,7 @@ export class WsgSynthCore extends StreamCore<WsgRegTuple | WsgFrame> {
    *  computes them (voice 0's frequency has 20 bits, the others 16 bits shifted up 4); while sound is disabled
    *  nothing is generated and no counter moves. Then the registers and sound enable are brought to the frame's end
    *  state, which only changes anything when the log missed a write (a watchdog reset clears the latch, a restored
-  *  game, a dropped frame). A frame without a log, or the first since a flush or a 9-number frame, starts from its
+   *  game, a dropped frame). A frame without a log, or the first since a flush or a 9-number frame, starts from its
    *  end state instead. */
   private synthLogged(f: WsgFrame): boolean {
     const logged = (f[0] & WSG_LOGGED) !== 0;
