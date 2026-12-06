@@ -1,12 +1,13 @@
-// The Pac-Man board's sound (the Namco WSG: src/board/worklet-core.ts WsgSynthCore, fed by src/board/machine.ts
-// PacMachine.soundFrame) against MAME 0.289's pacman driver, for Pac-Man, Ms. Pac-Man and Pac-Man Plus.
+// The Pac-Man board's sound (the Namco WSG: src/board/worklet-core.ts WsgSynthCore, fed by the board's write log
+// through src/board/machine.ts PacMachine.soundFrame) against MAME 0.289's pacman driver, for Pac-Man, Ms. Pac-Man
+// and Pac-Man Plus.
 //
 //   node test/refcheck/pac-sound.mjs --roms <dir> --dumps <dir> [--dumps <dir> ...] [--only <text>] [--out <file.md>]
 //                                    [--core <file>]
 //
 // --roms   folder of MAME ROM zips (pacman.zip, mspacman.zip, pacplus.zip): the waveform PROM 82s126.1m (CRC a9cc86bf,
 //          the same chip in all three sets) is read through the app's own import (src/board/romset.ts) and, for the
-//          decode check, straight from the zips.
+//          decode check, straight from the zips; the program ROMs run the app's board for leg B.
 // --dumps  folder of reference dumps: every folder up to two levels down with io.bin, iolog.bin and scenario.txt
 //          (the reference tooling's pacdump.lua output) is a scenario. sound.wav (MAME's -wavwrite at -samplerate
 //          192000, the WSG stream's own rate, so MAME does not resample it) is used when present.
@@ -16,8 +17,8 @@
 //          repository give it the .mts extension). The raw-sample gate, which assumes the app's own arithmetic, is then
 //          reported only.
 //
-// Example (W = the work folder that holds the ROM zips and the recordings; about 4.5 minutes for the 12 recordings):
-//   node test/refcheck/pac-sound.mjs --roms $W/roms --dumps $W/ref/dumps-pac-sound --out $W/ref/out/P3/gate.md
+// Example (W = the work folder that holds the ROM zips and the recordings; about 3.5 minutes for the 12 recordings):
+//   node test/refcheck/pac-sound.mjs --roms $W/roms --dumps $W/ref/dumps-pac-sound --out $W/ref/out/P4/gate.md
 //
 // What it checks, per scenario:
 //  1. Register timing (iolog.bin, every write to 0x5000-0x50FF with its CPU cycle): when in the frame the program
@@ -29,24 +30,32 @@
 //     taking effect from the last update before it, as sound_enable_w does not update the stream. Its float samples x
 //     32768, truncated, must equal MAME's 192 kHz WAV in every sample. The model's waveforms are the app's decode
 //     (decodeWaves1m via buildGamePack), so an exact match also checks that decode; a direct check against the PROM's
-//     bytes is made too.
-//  3. The app: each record's registers and latch go through PacMachine.prototype.soundFrame (the app's packing) and
-//     WsgSynthCore.renderFrame at 48 kHz, one frame per record, as src/app/frame.ts feeds the worklet. The difference
-//     from MAME is taken apart in steps, each a model that changes one thing, compared up to 16 kHz in 85 ms windows
-//     with a fitted constant delay:
+//     bytes is made too. Two rules the app takes from this model are checked at every write:
+//       sample      a write at CPU cycle c (from power-on) takes effect from 192 kHz sample ceil(c / 16), the sample
+//                   after the one its time falls in (src/board/machine.ts: wsgWrite);
+//       enable      the app applies a sound enable change at its write, MAME from its last stream update before it;
+//                   the two agree when no voice has a volume in between, which is checked at every change.
+//  3. Leg A, the core and the packing: MAME's write log, frame by frame (frame n from cycle 50,688 n), through the
+//     app's packing (wsgWrite, wsgWords) and WsgSynthCore.renderFrame at 48 kHz, as src/app/frame.ts feeds the
+//     worklet. Every frame must pass isWsgLogFrame and equal the frame made with the model's own sample rule. The
+//     core's raw 96 kHz samples must equal the timed model without DC averaged in pairs. Then, compared up to 16 kHz in
+//     85 ms windows, each comparison with its own fitted constant delay:
 //       DC          the timed model with each waveform's mean removed (as the app does) vs MAME;
-//       once per    the registers taken once per frame, at the frame's start, with MAME's chip rules, vs the timed
-//       frame       model without DC;
-//       rate        the app's arithmetic at its 96 kHz raw rate (MAME's two 192 kHz samples averaged) vs at 192 kHz;
-//       raw         the app's own raw 96 kHz samples (read from the core) vs that 96 kHz model: must be equal;
+//       rate        the timed model's pairs averaged (the app's 96 kHz raw rate) vs the timed model at 192 kHz;
 //       resampler   the app's 48 kHz output vs its raw 96 kHz samples;
-//       synthesis   the app vs the once-per-frame model at 192 kHz (rate and resampler together);
-//     and the app vs the timed model without DC and vs MAME's WAV. Taking the registers once per frame moves each
-//     voice's phase, so that step's signal/error is reported and it is gated on level and on loudness per frame
-//     instead. Pitch on steady notes (each voice played alone, the app at 48 and 44.1 kHz), loudness, and when sound
-//     enable changes.
-//     The app's core follows MAME's counter rules (read, then add; a voice at volume 0 holds its counter). Before
-//     v1.1.1 it added first and let silent voices run on, which moved each note's starting phase.
+//       synthesis   the app vs the timed model without DC: the rate and the resampler together (this gate compared
+//                   the app with a model taking the registers once per frame until the board logged its writes);
+//       no log      the registers taken once per frame, at the frame's start, as a frame whose log is too long is
+//                   played, vs the timed model: its phases drift, so it is gated on level and its signal/error is
+//                   reported;
+//     and the app vs MAME's WAV. Loudness per frame (the app's raw samples vs the model's pairs, frames split by
+//     whether two voices share a pitch), pitch on steady notes (each voice played alone, the app at 48 and 44.1 kHz),
+//     loudness and peak.
+//  4. Leg B, the board: the app's PacMachine on the recording's inputs (scenario.txt, read as test/lockstep/pac.ts
+//     reads it), each frame's soundFrame() word for word against the frame made from iolog.bin and io.bin with the
+//     model's sample rule. Every write that changes a register or sound enable must be on the same 192 kHz sample, in
+//     the same order, with the same value. When any frame differs, the board's frames are also rendered and compared
+//     with the timed model, to give what the difference costs.
 //
 // Exit code 0 when every gate passes (thresholds in GATE below), 1 when one fails, 2 on bad arguments. Nothing from the
 // ROMs or dumps is written anywhere but --out (numbers only).
@@ -60,8 +69,9 @@ import { readFileSync, readdirSync, existsSync, statSync, writeFileSync } from '
 import { join, basename, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { unzip } from '../../src/board/zip.ts';
-import { PacMachine } from '../../src/board/machine.ts';
+import { PacMachine, wsgWords, wsgWrite } from '../../src/board/machine.ts';
 import { buildGamePack, importRomBuffers, isGameReady } from '../../src/board/romset.ts';
+import { DEFAULT_SETTINGS } from '../../src/settings.ts';
 
 // ---- arguments ----------------------------------------------------------------------------------------------------
 const args = process.argv.slice(2);
@@ -73,9 +83,9 @@ if (!ROMS || !DUMPS.length) {
     + '[--out <file.md>] [--core <worklet-core.ts variant>]');
   process.exit(2);
 }
-// --core: measure another copy of src/board/worklet-core.ts (a candidate change) in place of the app's; the gates that
-// assume the app's own arithmetic (raw) are then reported, not gated.
-const { WsgSynthCore, isWsgFrame, SAMPLES_PER_FRAME, WSG_RATE } =
+// --core: measure another copy of src/board/worklet-core.ts (a candidate change) in place of the app's; the gate that
+// assumes the app's own arithmetic (raw) is then reported, not gated.
+const { WsgSynthCore, isWsgLogFrame, SAMPLES_PER_FRAME, WSG_RATE, WSG_LOG, WSG_LOGGED, WSG_ENABLED, WSG_ENABLE } =
   await import(CORE ? pathToFileURL(resolve(CORE)).href : '../../src/board/worklet-core.ts');
 
 // ---- constants (MAME 0.289, pacman driver) --------------------------------------------------------------------------
@@ -92,23 +102,28 @@ const MASTER_GAIN = 0.77;               // src/stream-audio.ts
 const PROM_CRC = 0xa9cc86bf;            // 82s126.1m, MAME region "namco" 0x000-0x0FF in pacman, mspacman and pacplus
 const SETS = { pacman: 'pacman', mspacman: 'mspac', pacplus: 'pacplus' };
 
-// Pass thresholds. The waveform-level (signal/error) gates apply only where the two sides keep the same phases: the
-// app against its own arithmetic at MAME's rate, and the resampler. Taking the registers once per frame moves each
-// voice's phase, so that step is gated on level and on loudness per frame, and its signal/error is reported.
+// Pass thresholds. The waveform-level (signal/error) gates apply where the two sides keep the same phases: the app
+// against the timed model, the 96 kHz rate and the resampler. A frame without its log takes its registers at the
+// frame's start, which moves each voice's phase, so that comparison is gated on level and its signal/error reported.
 const GATE = {
   logReplay: 1.0,              // fraction of io.bin records whose registers equal the write log replayed to their time
   wav192Exact: 1.0,            // fraction of 192 kHz WAV samples the literal model must equal
   enableRecords: 1.0,          // fraction of records whose sound enable (io.bin) equals the model's at that time
-  packing: 1.0,                // fraction of frames the app packs into MAME's voice parameters (isWsgFrame too)
-  rawMax: 0.01,                // largest |app raw - 96 kHz model| in voice-sum units (full scale 3 x 15 x 8 = 360)
-  serSynthesis: 40,            // dB, the app vs the once-per-frame model at 192 kHz, same frames (the 96 kHz rate and
-                               // the resampler; measured 42.6-49.2)
+  sampleRule: 1.0,             // fraction of logged writes whose sample in the model is ceil(c / 16) (wsgWrite's rule)
+  enableSounding: 0,           // sound enable changes with a voice at a volume between MAME's last update and the write
+  packing: 1.0,                // fraction of leg A frames that pass isWsgLogFrame and equal the frame made with the
+                               // model's sample rule
+  rawMax: 0.01,                // largest |app raw - the timed model's pairs| in voice-sum units (full scale 3 x 15 x 8 = 360)
+  serSynthesis: 40,            // dB, the app vs the timed model without DC, and the 96 kHz rate step (measured 42.6-49.2
+                               // with the registers once per frame)
   serResamp: 80,               // dB to 16 kHz, the app's 48 kHz output vs its raw 96 kHz samples (measured 88.9-93.4)
   levelDb: 0.25,               // |level difference| of every step and of the app vs MAME without DC, after the app's scale
-  frameLoud95: 1.5,            // dB, p95 of |loudness difference| per frame with sound, the once-per-frame model at 192 kHz
-                               // (its pairs equal the app's raw samples, the raw gate) vs the timed model, frames where no two voices
-                               // share a pitch and none is under 60 Hz (measured 0.08-0.71; voices just off an octave
-                               // beat slowly and are not excluded, so the spread depends on the recording)
+  frameLoud95: 1.5,            // dB, p95 of |loudness difference| per frame with sound, the app's raw samples vs the timed
+                               // model's pairs, frames where no two voices share a pitch and none is under 60 Hz (0.08-0.71
+                               // measured with the registers once per frame)
+  frameLoudShared95: 1.0,      // dB, the same where two voices share a pitch (2.17-2.62 with the registers once per frame)
+  boardWrites: 1.0,            // fraction of the writes that change a register or sound enable which the board puts on
+                               // MAME's sample, in MAME's order, with MAME's value
   pitchGap: 0.5,               // cents, |app - MAME| on steady notes, each voice played alone, same estimator and window
   pitchCents: 5,               // cents, |app - freq x 96000 / 2^20|: the estimator's own error on short notes
   peak: 1.0,                   // app peak x MASTER_GAIN must stay below
@@ -334,7 +349,7 @@ function modelTimed(sc, nib, means, nSamples, only = -1) {
       const e = (sc.log.dat[i] & 1) === 1;
       if (e !== enable) {
         changes.push({ cyc: sc.log.cyc[i], sample: sampleAt(t), lastUpdate: pos, on: e, sounding: vol.some((x) => x > 0),
-          pc: sc.log.pc[i] });
+          moving: vol.some((x, k) => x > 0 && freq[k] > 0), pc: sc.log.pc[i] });
         enable = e;
       }
       continue;
@@ -359,7 +374,7 @@ function modelTimed(sc, nib, means, nSamples, only = -1) {
   return { f32, ac, recEnable, changes, updates };
 }
 
-// ---- step 3: models fed one frame per record -------------------------------------------------------------------------
+// ---- step 3: the models and the app's frames -------------------------------------------------------------------------
 /** The WSG fed one register frame per record (the app's 9-number tuples, volumes already 0 while sound is disabled),
  *  record n from sample n x FRAME at 192 kHz, in voice-sum units with each waveform's mean removed (as the app), with
  *  MAME's counter rules: a 32-bit counter read at bits 16-20, then added to; it holds while the voice is silent. */
@@ -388,40 +403,186 @@ function pairs(x) {
   return out;
 }
 
-/** The app: record n's registers and latch through PacMachine.soundFrame (the app's own packing), then
- *  WsgSynthCore.renderFrame at `rate`. Also returns the core's raw 96 kHz samples (read from the core after each frame;
- *  a frame with all volumes 0 is silent there) and the frames. only: a voice number to play that voice alone (the other
- *  volumes set to 0 in the frames the core gets). */
-function appRender(sc, waves, rate, wantRaw, only = -1) {
-  const core = new WsgSynthCore(rate, 4, 9, waves);
-  const frames = [], parts = [];
-  const raw = wantRaw ? new Float32Array(sc.n * SAMPLES_PER_FRAME) : null;
-  let total = 0, packBad = 0, invalid = 0;
-  const latch = new Uint8Array(8), sound = new Uint8Array(32);
-  const fake = { board: { sound, latch } };
-  for (let n = 0; n < sc.n; n++) {
-    sound.set(regsOf(sc, n));
-    const q = latchOf(sc, n);
-    for (let b = 0; b < 8; b++) latch[b] = (q >> b) & 1;
-    const f = PacMachine.prototype.soundFrame.call(fake);
-    const t = f.regs;
-    if (f.kind !== 'wsg' || !isWsgFrame(t)) invalid++;
-    // against MAME's voice parameters, volume 0 while latch Q1 is clear
-    const vs = voicesOf(regsOf(sc, n)), on = (q >> 1) & 1;
-    for (let ch = 0; ch < 3; ch++) {
-      if (t[ch] !== vs[ch].freq || t[3 + ch] !== (on ? vs[ch].vol : 0) || t[6 + ch] !== vs[ch].wave) { packBad++; break; }
+/** A record's registers and latch as a 9-number frame (volumes 0 while latch Q1 is clear), for the no-log model. */
+function tupleOf(R, on) {
+  return [
+    R[0x10] | (R[0x11] << 4) | (R[0x12] << 8) | (R[0x13] << 12) | (R[0x14] << 16),
+    (R[0x16] << 4) | (R[0x17] << 8) | (R[0x18] << 12) | (R[0x19] << 16),
+    (R[0x1b] << 4) | (R[0x1c] << 8) | (R[0x1d] << 12) | (R[0x1e] << 16),
+    on ? R[0x15] : 0, on ? R[0x1a] : 0, on ? R[0x1f] : 0,
+    R[0x05] & 7, R[0x0a] & 7, R[0x0f] & 7,
+  ];
+}
+
+/** MAME's writes frame by frame (frame n: cycles 50,688 n to 50,688 (n + 1) - 1): every WSG write and every change of
+ *  latch Q1, as [cycle within the frame, register (32 for sound enable), value]. */
+function writesByFrame(sc) {
+  const out = Array.from({ length: sc.n }, () => []);
+  let en = 0;
+  for (let i = 0; i < sc.nLog; i++) {
+    const c = sc.log.cyc[i], n = Math.floor(c / FRAME_CYC), off = sc.log.off[i];
+    if (n >= sc.n) break;
+    if (isWsg(off)) out[n].push([c - n * FRAME_CYC, off - 0x40, sc.log.dat[i] & 15]);
+    else if (isQ1(off) && (sc.log.dat[i] & 1) !== en) {
+      en = sc.log.dat[i] & 1;
+      out[n].push([c - n * FRAME_CYC, WSG_ENABLE, en]);
     }
-    frames.push(Array.from(t));
-    const play = only < 0 ? t : t.map((x, i) => (i >= 3 && i < 6 && i - 3 !== only ? 0 : x));
-    const p = core.renderFrame(play);
-    if (raw && (play[3] || play[4] || play[5])) raw.set(core.raw, n * SAMPLES_PER_FRAME);
+  }
+  return out;
+}
+
+/** Leg A's frames: MAME's writes through the app's own packing (wsgWrite, wsgWords), with record n's registers and
+ *  latch Q1 as the end of frame n. */
+function legAFrames(sc, byFrame) {
+  return byFrame.map((ws, n) => wsgWords(regsOf(sc, n), ((latchOf(sc, n) >> 1) & 1) === 1,
+    ws.map(([c, r, v]) => wsgWrite(c, r, v))));
+}
+
+/** The reference frames, made apart from the app's packing: each write's sample from the timed model (the update a
+ *  write at cycle c makes ends at sampleAt(c x cycle), so the write takes effect from the sample after it), as the
+ *  WsgFrame format lays it out (src/board/worklet-core.ts). Plain arrays, so a sample outside 0-3168 shows as it is. */
+function refFrames(sc, byFrame) {
+  return byFrame.map((ws, n) => {
+    const R = regsOf(sc, n), words = [0, 0, 0, 0];
+    for (let r = 0; r < 32; r++) words[r >> 3] = (words[r >> 3] | (R[r] << ((r & 7) * 4))) >> 0;
+    const logged = ws.length <= 255;
+    const flags = (((latchOf(sc, n) >> 1) & 1) ? WSG_ENABLED : 0) | (logged ? WSG_LOGGED : 0) | ((logged ? ws.length : 0) << 8);
+    const entries = logged ? ws.map(([c, r, v]) => {
+      const t = BigInt(c + n * FRAME_CYC) * AS_PER_CYCLE;
+      const s = Number((t * BigInt(RATE)) / E18) + 1 - n * FRAME;
+      return (s << 16) | (r << 8) | v;
+    }) : [];
+    return [flags, ...words, ...entries];
+  });
+}
+
+/** True when a frame (Int32Array) and a reference frame (array) hold the same words. */
+const sameFrame = (f, ref) => f.length === ref.length && ref.every((w, i) => f[i] === w);
+
+/** The writes that change a register or sound enable, over a run of frames (from power-on: all 0, sound disabled),
+ *  as [192 kHz sample from power-on, register, value]. */
+function changingWrites(frames) {
+  const R = new Int32Array(33), out = [];
+  frames.forEach((f, n) => {
+    for (let i = WSG_LOG; i < f.length; i++) {
+      const w = f[i], s = w >> 16, r = (w >>> 8) & 255, v = w & 255;
+      if (R[r] === v) continue;
+      R[r] = v;
+      out.push([n * FRAME + s, r, v]);
+    }
+  });
+  return out;
+}
+
+/** A frame with only voice v sounding: the other voices' volume writes taken out and their volumes 0 at the end. */
+const VOLUME_REG = [0x15, 0x1a, 0x1f];
+function onlyVoice(f, v) {
+  const keep = [];
+  for (let i = WSG_LOG; i < f.length; i++) {
+    const r = (f[i] >>> 8) & 255;
+    if (!VOLUME_REG.includes(r) || r === VOLUME_REG[v]) keep.push(f[i]);
+  }
+  const g = new Int32Array(WSG_LOG + keep.length);
+  g.set(f.subarray(0, WSG_LOG));
+  g.set(keep, WSG_LOG);
+  if (f[0] & WSG_LOGGED) g[0] = (f[0] & 0xff) | (keep.length << 8);
+  for (const r of VOLUME_REG) if (r !== VOLUME_REG[v]) g[1 + (r >> 3)] &= ~(15 << ((r & 7) << 2));
+  return g;
+}
+
+/** The app: WsgSynthCore.renderFrame at `rate`, one frame per record, as src/app/frame.ts feeds the worklet. Also
+ *  returns the core's raw 96 kHz samples (its raw buffer, cleared before each frame: a silent frame leaves it alone).
+ *  only: a voice number to play that voice alone. */
+function appRender(frames, waves, rate, wantRaw, only = -1) {
+  const core = new WsgSynthCore(rate, 4, 9, waves);
+  const raw = wantRaw ? new Float32Array(frames.length * SAMPLES_PER_FRAME) : null;
+  const parts = [];
+  let total = 0;
+  for (let n = 0; n < frames.length; n++) {
+    core.raw.fill(0);
+    const p = core.renderFrame(only < 0 ? frames[n] : onlyVoice(frames[n], only));
+    if (raw) raw.set(core.raw, n * SAMPLES_PER_FRAME);
     parts.push(p);
     total += p.length;
   }
   const out = new Float32Array(total);
   let o = 0;
   for (const p of parts) { out.set(p, o); o += p.length; }
-  return { out, raw, frames, packBad, invalid };
+  return { out, raw };
+}
+
+// ---- leg B: the board on the recording's inputs (scenario.txt as test/lockstep/pac.ts reads it) -------------------
+const INPUTS = {
+  P1_UP: [0, 0x01], P1_LEFT: [0, 0x02], P1_RIGHT: [0, 0x04], P1_DOWN: [0, 0x08], COIN1: [0, 0x20], COIN2: [0, 0x40],
+  SERVICE1: [0, 0x80], P2_UP: [1, 0x01], P2_LEFT: [1, 0x02], P2_RIGHT: [1, 0x04], P2_DOWN: [1, 0x08],
+  START1: [1, 0x20], START2: [1, 0x40],
+};
+function parseInputs(text) {
+  const events = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const w = raw.replace(/#.*$/, '').trim().split(/\s+/).filter(Boolean);
+    if (!w.length) continue;
+    if (w[0] === 'dip') events.push({ frame: 0, kind: 'dip', name: w[1], value: Number(w[2]) });
+    else if (w[0] === 'at') {
+      const f = Number(w[1]);
+      if (w[2] === 'dip') events.push({ frame: f, kind: 'dip', name: w[3], value: Number(w[4]) });
+      else for (const name of w.slice(3)) {
+        if (!INPUTS[name]) throw new Error(`unknown input ${name}`);
+        events.push({ frame: f, kind: w[2], name, value: 0 });
+      }
+    }
+  }
+  return events.sort((a, b) => a.frame - b.frame);
+}
+/** The switches of each frame (frame F holds every event with frame <= F; MAME runs frame 0 on its default ports). */
+class InputPlayer {
+  constructor(events) { this.events = events; this.i = 0; this.held = [0, 0]; this.dip = { DSW1: 0xc9, IN0: 0x10, IN1: 0x90 }; }
+  advanceTo(f) {
+    if (f < 1) return;
+    while (this.i < this.events.length && this.events[this.i].frame <= f) {
+      const e = this.events[this.i++];
+      if (e.kind === 'dip') this.dip[e.name] = e.value & 0xff;
+      else { const [p, bit] = INPUTS[e.name]; this.held[p] = e.kind === 'press' ? this.held[p] | bit : this.held[p] & ~bit; }
+    }
+  }
+  io(kind) {
+    return {
+      in0: (0xff & ~this.held[0] & ~0x10) | (this.dip.IN0 & 0x10),
+      in1: (0xff & ~this.held[1] & ~0x90) | (this.dip.IN1 & 0x90),
+      dsw1: kind === 'mspac' ? (this.dip.DSW1 & 0x7f) | 0x80 : this.dip.DSW1,
+      dsw2: 0,
+    };
+  }
+}
+/** patch.txt as test/lockstep/pac.ts applies it: "OFF=VV,..." in hex, below 0x4000 the program (and its copy at
+ *  0x8000), from 0x10000 Ms. Pac-Man's decoded view. */
+function applyPatch(views, text) {
+  const pac = new Uint8Array(views.pac), ms = views.ms === views.pac ? pac : new Uint8Array(views.ms);
+  for (const m of text.matchAll(/([0-9a-fA-F]+)=([0-9a-fA-F]{2})/g)) {
+    const off = parseInt(m[1], 16), v = parseInt(m[2], 16);
+    if (off < 0x4000) { pac[off] = v; pac[off + 0x8000] = v; }
+    else if (off >= 0x10000 && off < 0x20000 && ms !== pac) ms[off - 0x10000] = v;
+    else throw new Error(`patch outside the program: ${m[0]}`);
+  }
+  return { pac, ms };
+}
+/** The app's machine (default settings, its own hook and log) run on the scenario's switches for sc.n frames: each
+ *  frame's soundFrame(). The switches go straight to the board, as the lockstep tool sets them. */
+function boardFrames(sc, pack) {
+  const kind = SETS[sc.set];
+  const patch = join(sc.dir, 'patch.txt');
+  const views = existsSync(patch) ? applyPatch(pack.views, readFileSync(patch, 'utf8')) : pack.views;
+  const m = new PacMachine({ ...DEFAULT_SETTINGS }, { ...pack, views });
+  const player = new InputPlayer(parseInputs(readFileSync(join(sc.dir, 'scenario.txt'), 'utf8')));
+  const run = m.board.runFrame;
+  m.board.runFrame = () => { Object.assign(m.board.io, player.io(kind)); run(); };
+  const out = [];
+  for (let f = 0; f < sc.n; f++) {
+    player.advanceTo(f);
+    m.frame();
+    out.push(m.soundFrame().regs);
+  }
+  return out;
 }
 
 // ---- spectra: the comparison, window by window -------------------------------------------------------------------------
@@ -592,11 +753,9 @@ const scenarios = findScenarios(DUMPS);
 if (!scenarios.length) { console.error('no scenarios found'); process.exit(2); }
 say('# Pac-Man board sound (Namco WSG) against MAME 0.289');
 say();
-say(`app: WsgSynthCore at ${OUT_RATE} Hz (raw ${WSG_RATE} Hz, ${SAMPLES_PER_FRAME} raw samples a frame), fed PacMachine.soundFrame once per record`);
-if (CORE) {
-  say(`--core ${CORE}: the resampler, synthesis, totals and pitch lines measure this core; the 96 kHz-rate line is a `
-    + "model of the app's own core and stays as it is");
-}
+say(`app: WsgSynthCore at ${OUT_RATE} Hz (raw ${WSG_RATE} Hz, ${SAMPLES_PER_FRAME} raw samples a frame), fed one logged frame `
+  + 'per record (PacMachine.soundFrame: the registers, sound enable and the frame\'s writes at their samples)');
+if (CORE) say(`--core ${CORE}: the core measured is this file, not the app's`);
 
 // the waveform PROM: the app's decode against the chip's bytes
 say();
@@ -635,7 +794,7 @@ for (const dir of scenarios) {
   say('### 1. register timing');
   row.timing = timing(sc);
 
-  // 2. the literal model
+  // 2. the literal model, and the two rules the app takes from it
   say('### 2. literal model vs MAME');
   const nS = sc.n * FRAME;
   const tm = modelTimed(sc, nib, means, nS);
@@ -661,58 +820,83 @@ for (const dir of scenarios) {
         + `${gate(eq / n >= GATE.wav192Exact, `${sc.name}: WAV192 exact`)}`);
     }
   }
+  // the sample rule: the update a write at cycle c makes ends at sampleAt(c x cycle), so the write is heard from the
+  // next sample; wsgWrite puts it at ceil(c / 16)
+  let ruleOk = 0, ruleAll = 0;
+  for (let i = 0; i < sc.nLog; i++) {
+    if (!isWsg(sc.log.off[i]) && !isQ1(sc.log.off[i])) continue;
+    const c = sc.log.cyc[i];
+    ruleAll++;
+    if (Number((BigInt(c) * AS_PER_CYCLE * BigInt(RATE)) / E18) + 1 === Math.ceil(c / 16)) ruleOk++;
+  }
+  say(`  sample rule: of ${ruleAll} logged WSG and latch Q1 writes, ${ruleOk} take effect in the model from sample ceil(cycle / 16) -> `
+    + `${gate(ruleOk / ruleAll >= GATE.sampleRule, `${sc.name}: sample rule`)}`);
   for (const c of tm.changes) {
     say(`    enable ${c.on ? 'on' : 'off'} at cycle ${c.cyc} (frame ${Math.floor(c.cyc / FRAME_CYC)}, pc ${c.pc.toString(16).toUpperCase()}), `
-      + `takes effect from sample ${c.lastUpdate} (the last update, ${c.sample - c.lastUpdate + 1} samples = ${ms192(c.sample - c.lastUpdate + 1)} earlier); `
-      + `a voice had a volume: ${c.sounding}`);
+      + `MAME applies it from sample ${c.lastUpdate} (its last update, ${c.sample - c.lastUpdate + 1} samples = ${ms192(c.sample - c.lastUpdate + 1)} `
+      + `before the app does); a voice with a volume in between: ${c.sounding}, with a volume and a frequency: ${c.moving}`);
   }
+  const enSounding = tm.changes.filter((c) => c.sounding).length, enMoving = tm.changes.filter((c) => c.moving).length;
+  say(`  enable changes with a voice at a volume between MAME's last update and the write: ${enSounding} (with a frequency too: `
+    + `${enMoving}) of ${tm.changes.length}, so applying them at the write gives MAME's samples -> `
+    + `${gate(enSounding <= GATE.enableSounding, `${sc.name}: enable at the write`)}`);
   const sounding0 = [0, 0, 0];
   for (let n = 0; n < sc.n; n++) if (enableOf(sc, n)) voicesOf(regsOf(sc, n)).forEach((x, v) => { if (x.vol) sounding0[v]++; });
   say(`  records with sound enabled and a volume: voice 0 ${sounding0[0]}, voice 1 ${sounding0[1]}, voice 2 ${sounding0[2]}`);
   row.voices = sounding0;
-  row.enable = { changes: tm.changes.length, sounding: tm.changes.filter((c) => c.sounding).length };
+  row.enable = { changes: tm.changes.length, sounding: enSounding, moving: enMoving };
+  row.rule = { ok: ruleOk, all: ruleAll };
 
-  // 3. the app
-  say('### 3. the app');
-  const app = appRender(sc, waves, OUT_RATE, true);
-  say(`  frames packed by PacMachine.soundFrame: ${sc.n - app.packBad} of ${sc.n} equal MAME's voice parameters (volume 0 while `
-    + `latch Q1 is clear), ${sc.n - app.invalid} pass isWsgFrame -> `
-    + `${gate((sc.n - app.packBad) / sc.n >= GATE.packing && app.invalid === 0, `${sc.name}: packing`)}`);
-  // the app's arithmetic is MAME's, fed once per frame: f192 at 192 kHz, and its pairs averaged at the raw 96 kHz rate
-  const f192 = modelFrames(app.frames, nib, means);
-  const a96 = pairs(f192);
+  // 3. leg A: MAME's writes through the app's packing and core
+  say('### 3. leg A: MAME\'s writes through the app\'s packing and core');
+  const byFrame = writesByFrame(sc);
+  const framesA = legAFrames(sc, byFrame), ref = refFrames(sc, byFrame);
+  let invalid = 0, packEq = 0;
+  for (let n = 0; n < sc.n; n++) {
+    if (!isWsgLogFrame(framesA[n])) invalid++;
+    if (sameFrame(framesA[n], ref[n])) packEq++;
+  }
+  const nWrites = byFrame.reduce((a, w) => a + w.length, 0);
+  say(`  ${nWrites} writes in ${sc.n} frames (most in one frame: ${Math.max(...byFrame.map((w) => w.length))}); frames that pass `
+    + `isWsgLogFrame: ${sc.n - invalid}; equal word for word to the frame made with the model's sample rule: ${packEq} -> `
+    + `${gate(invalid === 0 && packEq / sc.n >= GATE.packing, `${sc.name}: packing`)}`);
+  const app = appRender(framesA, waves, OUT_RATE, true);
+  const a96 = pairs(tm.ac);                     // the timed model at the app's raw rate
+  const raw96 = app.raw;
   let rawMax = 0, rawNz = 0;
-  for (let i = 0; i < a96.length; i++) {
-    const d = Math.abs(app.raw[i] * fullScale - a96[i]);
+  for (let i = 0; i < raw96.length; i++) {
+    raw96[i] *= fullScale;
+    const d = Math.abs(raw96[i] - a96[i]);
     if (d > rawMax) rawMax = d;
     if (a96[i] !== 0) rawNz++;
   }
-  say(`  the app's raw 96 kHz samples x ${f1(fullScale, 4)} (its full scale) vs the 96 kHz model of its arithmetic: largest `
+  say(`  the app's raw 96 kHz samples x ${f1(fullScale, 4)} (its full scale) vs the timed model without DC averaged in pairs: largest `
     + `difference ${rawMax.toExponential(2)} voice-sum units over ${a96.length} samples (${rawNz} not zero) -> `
     + (CORE ? 'reported only (--core)' : gate(rawMax <= GATE.rawMax, `${sc.name}: raw`)));
-  const raw96 = app.raw;
-  for (let i = 0; i < raw96.length; i++) raw96[i] *= fullScale;
+  row.rawMax = rawMax;
   row.appSilent = app.out.every((x) => x === 0);
+  // the registers once per frame, as a frame without its log plays
+  const tuples = Array.from({ length: sc.n }, (_, n) => tupleOf(regsOf(sc, n), (latchOf(sc, n) >> 1) & 1));
+  const f192 = modelFrames(tuples, nib, means);
 
-  // the steps, window by window: those where the timed model (without DC) or the frame model has sound
+  // the steps, window by window: those where the timed model (without DC) or the app has sound
   const fft = { 48000: makeFft(L), 96000: makeFft(2 * L), 192000: makeFft(4 * L) };
   const specOf = (x, rate, J, scale) => fft[rate](x, J * (rate / OUT_RATE), scale * (OUT_RATE / rate));
   const NAMES = {
     dc: 'DC (removed by the app on purpose): the timed model without DC vs MAME',
-    frame: 'once per frame: the registers at each frame start, MAME rules, vs the timed model (both without DC)',
-    r96: "rate: the app's arithmetic at 96 kHz (pairs averaged) vs at 192 kHz",
+    r96: "rate: the timed model's pairs averaged (the app's 96 kHz raw rate) vs the timed model at 192 kHz",
     resamp: "resampler: the app's 48 kHz output vs its raw 96 kHz samples",
-    synthesis: 'synthesis: the app vs the once-per-frame model at 192 kHz, same frames (rate and resampler)',
-    total: 'the app vs the timed model without DC (all but the DC)',
+    synthesis: 'synthesis: the app vs the timed model without DC (rate and resampler)',
+    frame: 'no log: the registers at each frame start, MAME rules, vs the timed model (both without DC)',
     wav: "the app vs MAME's WAV (all)",
   };
   const windows = Math.floor(app.out.length / L);
   const wavF = sc.wav && sc.wav.rate === RATE ? sc.wav.s : null;
   const activeWins = [];
   for (let w = 0; w < windows; w++) {
-    const I = 4 * w * L;
     let e1 = 0, e2 = 0;
-    for (let i = I; i < I + 4 * L && i < nS; i += 4) { e1 += tm.ac[i] * tm.ac[i]; e2 += f192[i] * f192[i]; }
+    for (let i = 4 * w * L; i < 4 * (w + 1) * L && i < nS; i += 4) e1 += tm.ac[i] * tm.ac[i];
+    for (let i = 2 * w * L; i < 2 * (w + 1) * L && i < raw96.length; i += 2) e2 += raw96[i] * raw96[i];
     if (Math.sqrt(e1 / L) >= 1 || Math.sqrt(e2 / L) >= 1) activeWins.push(w);
   }
   const feed = (C, wins) => {
@@ -722,11 +906,10 @@ for (const dir of scenarios) {
       const A96 = specOf(a96, WSG_RATE, J, 1), R96 = specOf(raw96, WSG_RATE, J, 1);
       const APP = specOf(app.out, OUT_RATE, J, fullScale);
       C.dc.add(T, Tdc, w);
-      C.frame.add(F, T, w);
-      C.r96.add(A96, F, w);
+      C.r96.add(A96, T, w);
       C.resamp.add(APP, R96, w);
-      C.synthesis.add(APP, F, w);
-      C.total.add(APP, T, w);
+      C.synthesis.add(APP, T, w);
+      C.frame.add(F, T, w);
       if (wavF) C.wav.add(APP, specOf(wavF, RATE, J, MIX_RES / 32768), w);
     }
   };
@@ -762,7 +945,6 @@ for (const dir of scenarios) {
     say(`  ${active} of ${windows} windows of ${L} samples at 48 kHz (85 ms) have sound; compared from ${f1((K_LO * OUT_RATE) / L)} Hz `
       + `to 16 kHz (and to 20 kHz); each step with its own fitted constant delay (192 kHz samples; + = the first one leads)`);
     row.dc = show('dc');
-    row.frame = show('frame', 'level');
     row.r96 = show('r96', 'ser', GATE.serSynthesis);
     for (const x of row.r96.worst) {
       const n = Math.floor(((x.tag + 0.5) * L * 4) / FRAME);
@@ -770,7 +952,7 @@ for (const dir of scenarios) {
     }
     row.resamp = show('resamp', 'ser', GATE.serResamp);
     row.synthesis = show('synthesis', 'ser', GATE.serSynthesis);
-    row.total = show('total', 'level');
+    row.frame = show('frame', 'level');
     if (wavF) row.wavCmp = show('wav');
   } else {
     const silent = silentMame && row.appSilent;
@@ -778,16 +960,16 @@ for (const dir of scenarios) {
       + `${gate(silent, `${sc.name}: silence`)}`);
   }
 
-  // loudness per frame (16.5 ms): the phases differ but each voice's level and pitch do not, so where no two voices
-  // share a pitch (unison or 2-4 x apart) a frame's RMS (its mean taken off: a voice's constant part is no sound) must
-  // agree; where they do, their relative phase changes the mix. A voice under 60 Hz (or at frequency 0, a constant)
-  // has less than a period in a frame, so its frames are counted apart too.
+  // loudness per frame (16.5 ms): where no two voices share a pitch (unison or 2-4 x apart) a frame's RMS (its mean
+  // taken off: a voice's constant part is no sound) is the voices' levels alone; where they do, it depends on their
+  // relative phase too, which the app now keeps as MAME does. A voice under 60 Hz (or at frequency 0, a constant) has
+  // less than a period in a frame, so its frames are counted apart too. Both sides at 96 kHz, frame for frame.
   if (active) {
-    const D = Math.round(row.timing.chgP50 / 16);          // MAME applies a frame's changes this many samples in (median)
+    const RF = FRAME / 2;
     const rms = (x, from) => {
       let s = 0, s2 = 0;
-      for (let i = from; i < from + FRAME; i++) { s += x[i]; s2 += x[i] * x[i]; }
-      return Math.sqrt(Math.max(0, s2 / FRAME - (s / FRAME) ** 2));
+      for (let i = from; i < from + RF; i++) { s += x[i]; s2 += x[i] * x[i]; }
+      return Math.sqrt(Math.max(0, s2 / RF - (s / RF) ** 2));
     };
     const kind = (n) => {
       const vs = vOf(n).filter((x) => enableOf(sc, n) && x.vol);
@@ -804,9 +986,9 @@ for (const dir of scenarios) {
     const dB = (x, y) => Math.abs(20 * Math.log10(Math.max(x, floor) / Math.max(y, floor)));
     let edges = 0;
     for (let n = 1; n + 1 < sc.n; n++) {
-      const m = rms(tm.ac, n * FRAME + D), f = rms(f192, n * FRAME);
+      const m = rms(a96, n * RF), f = rms(raw96, n * RF);
       if (Math.max(m, f) < 1) continue;
-      if (Math.min(m, f) < 1) { edges++; continue; }         // a sound starts or stops within a few samples of the edge
+      if (Math.min(m, f) < 1) { edges++; continue; }
       const k0 = kind(n), k1 = kind(n - 1), k = RANK[k0] >= RANK[k1] ? k0 : k1;   // the frame and the one before it
       const c = cls[k];
       c.both.push(dB(f, m));
@@ -816,22 +998,24 @@ for (const dir of scenarios) {
     const stat = (xs) => { const s = sortNum(xs); return `p50 ${f1(pct(s, 0.5), 2)} / p95 ${f1(pct(s, 0.95), 2)} / max ${f1(s.at(-1), 2)} dB`; };
     const LABEL = { plain: 'no two voices share a pitch, none under 60 Hz', shared: 'two voices in unison or 2-4 x apart',
       low: 'a voice under 60 Hz or at frequency 0' };
-    say(`  loudness per frame with sound (RMS over 16.5 ms without the frame's mean; MAME's frame ${D} samples later), |difference|:`);
+    say("  loudness per frame with sound (RMS over 16.5 ms without the frame's mean), the app's raw samples vs the timed model's pairs, |difference|:");
     for (const k of Object.keys(RANK)) {
       const c = cls[k];
       if (!c.both.length) continue;
       c.worst.sort((p, q) => q.d - p.d);
       say(`    ${LABEL[k]} (${c.both.length} frames): ${stat(c.both)}; `
-        + `worst: ${c.worst.slice(0, 2).map((x) => `record ${x.n} ${f1(x.d, 1)} dB (${sounding(x.n)})`).join('; ')}`);
+        + `worst: ${c.worst.slice(0, 2).map((x) => `record ${x.n} ${f1(x.d, 2)} dB (${sounding(x.n)})`).join('; ')}`);
     }
-    say(`    frames where one side is silent (under RMS 1) and another is not: ${edges}; a sound starts or stops at the frame's `
-      + `edge, where MAME's change comes some samples into the frame`);
+    say(`    frames where one side is silent (under RMS 1) and the other is not: ${edges}`);
     const p95 = pct(sortNum(cls.plain.both), 0.95);
     const s95 = (k) => (cls[k].both.length ? pct(sortNum(cls[k].both), 0.95) : null);
+    const max = (k) => (cls[k].both.length ? sortNum(cls[k].both).at(-1) : null);
     row.loudFrames = { edges, plain: cls.plain.both.length, shared: cls.shared.both.length, low: cls.low.both.length, p95,
-      shared95: s95('shared'), low95: s95('low') };
+      shared95: s95('shared'), sharedMax: max('shared'), low95: s95('low') };
     say(`    -> ${gate(!(p95 > GATE.frameLoud95), `${sc.name}: loudness per frame`)} (p95, frames with no shared pitch and `
-      + `no voice under 60 Hz, within ${GATE.frameLoud95} dB)`);
+      + `no voice under 60 Hz, within ${GATE.frameLoud95} dB); `
+      + `${gate(!(row.loudFrames.shared95 > GATE.frameLoudShared95), `${sc.name}: loudness per frame, shared pitch`)} (p95, frames `
+      + `where two voices share a pitch, within ${GATE.frameLoudShared95} dB)`);
   }
   // free the big arrays before the per-voice renders
   tm.f32 = null;
@@ -861,7 +1045,7 @@ for (const dir of scenarios) {
   for (let v = 0; v < 3; v++) {
     const mine = pick.filter((nt) => nt.v === v);
     if (!mine.length) continue;
-    const appV = appRender(sc, waves, OUT_RATE, false, v).out, app4 = appRender(sc, waves, 44100, false, v).out;
+    const appV = appRender(framesA, waves, OUT_RATE, false, v).out, app4 = appRender(framesA, waves, 44100, false, v).out;
     const mameV = modelTimed(sc, nib, means, nS, v).ac;
     for (const nt of mine) {
       const f0 = hz(nt.freq);
@@ -896,6 +1080,45 @@ for (const dir of scenarios) {
       + `x MASTER_GAIN ${MASTER_GAIN}: peak ${f1(ld.peak * MASTER_GAIN, 3)} -> ${gate(ld.peak * MASTER_GAIN < GATE.peak, `${sc.name}: peak`)}`);
     row.wavLoud = wl;
   }
+
+  // 4. leg B: the board
+  say('### 4. leg B: the app\'s board on the recording\'s inputs');
+  const framesB = boardFrames(sc, pack);
+  let bEq = 0, bEntries = 0, bEntriesEq = 0;
+  for (let n = 0; n < sc.n; n++) {
+    if (sameFrame(framesB[n], ref[n])) bEq++;
+    const e = Math.max(framesB[n].length, ref[n].length) - WSG_LOG;
+    bEntries += e;
+    for (let i = WSG_LOG; i < WSG_LOG + e; i++) if (framesB[n][i] === ref[n][i]) bEntriesEq++;
+  }
+  const chB = changingWrites(framesB), chM = changingWrites(ref);
+  let chBad = Math.abs(chB.length - chM.length), firstBad = null;
+  for (let i = 0; i < Math.min(chB.length, chM.length); i++) {
+    const p = chB[i], q = chM[i];
+    if (p[0] !== q[0] || p[1] !== q[1] || p[2] !== q[2]) { chBad++; firstBad ??= { i, board: p, mame: q }; }
+  }
+  row.board = { frames: sc.n, framesEq: bEq, entries: bEntries, entriesEq: bEntriesEq, changing: chM.length, changingBoard: chB.length, bad: chBad };
+  say(`  frames equal word for word to the frame made from MAME's log and records: ${bEq} of ${sc.n}; logged writes equal: `
+    + `${bEntriesEq} of ${bEntries}`);
+  say(`  writes that change a register or sound enable: MAME ${chM.length}, the board ${chB.length}; on another sample, in another `
+    + `order or with another value: ${chBad}${firstBad ? ` (first: number ${firstBad.i}, board [${firstBad.board}], MAME [${firstBad.mame}])` : ''} -> `
+    + `${gate(chM.length > 0 ? (chM.length - chBad) / chM.length >= GATE.boardWrites : chBad === 0, `${sc.name}: board writes`)}`);
+  if (bEq < sc.n) {
+    // what the difference costs: the board's frames through the app, against the timed model
+    const appB = appRender(framesB, waves, OUT_RATE, false).out;
+    const cb0 = new Compare('board');
+    const wins = activeWins.filter((_, i) => i % Math.max(1, Math.ceil(activeWins.length / 400)) === 0);
+    for (const w of wins) cb0.add(specOf(appB, OUT_RATE, w * L, fullScale), specOf(tm.ac, RATE, w * L, 1), w);
+    const cbd = new Compare("the board's frames through the app vs the timed model without DC", cb0.windows ? cb0.bestDelay() : 0);
+    for (const w of activeWins) cbd.add(specOf(appB, OUT_RATE, w * L, fullScale), specOf(tm.ac, RATE, w * L, 1), w);
+    if (cbd.windows) {
+      const r = cbd.result();
+      row.boardSer = r.ser;
+      say(`  ${cbd.name}: signal/error ${f1(r.ser)} dB, level ${f1(r.level, 3)} dB (leg A: ${f1(row.synthesis?.ser)} dB)`);
+    }
+  } else {
+    say("  every frame equal, so the board's sound is leg A's, sample for sample");
+  }
   row.fullScale = fullScale;
   summary.push(row);
 }
@@ -912,16 +1135,21 @@ if (summary.length) {
 }
 const tot = (f) => summary.reduce((a, r) => a + f(r), 0);
 say(`MAME's WAV equal to the literal model: ${tot((r) => r.wav?.eq ?? 0)} of ${tot((r) => r.wav?.n ?? 0)} samples in ${summary.filter((r) => r.wav).length} `
-  + `recordings. Sound enable changed ${tot((r) => r.enable.changes)} times, ${tot((r) => r.enable.sounding)} of them with a voice at a volume.`);
+  + `recordings. Writes on the sample rule: ${tot((r) => r.rule.ok)} of ${tot((r) => r.rule.all)}. Sound enable changed `
+  + `${tot((r) => r.enable.changes)} times, ${tot((r) => r.enable.sounding)} of them with a voice at a volume between MAME's last `
+  + `update and the write (${tot((r) => r.enable.moving)} with a frequency too).`);
+say(`Leg B: the board's frames equal MAME's in ${tot((r) => r.board.framesEq)} of ${tot((r) => r.board.frames)}; of `
+  + `${tot((r) => r.board.changing)} writes that change a register or sound enable, ${tot((r) => r.board.bad)} on another sample, `
+  + 'in another order or with another value.');
 say();
-say('| scenario | WAV samples equal | windows with sound | once per frame | 96 kHz rate | resampler | synthesis | all but DC: level, third-octave p50 | loudness per frame p95 (shared pitch) | pitch worst: app / app vs MAME |');
-say('|---|---|---|---|---|---|---|---|---|---|');
+say('| scenario | WAV samples equal | windows with sound | 96 kHz rate | resampler | synthesis | raw largest difference | no log (level) | loudness per frame p95 (shared pitch) | pitch worst: app / app vs MAME | board: changing writes, differing |');
+say('|---|---|---|---|---|---|---|---|---|---|---|');
 const fx = (r) => (r ? `${f1(r.ser)} dB` : '-');
 for (const r of summary) {
-  say(`| ${r.name} | ${r.wav ? `${r.wav.eq} of ${r.wav.n}` : '-'} | ${r.active} | ${fx(r.frame)} | ${fx(r.r96)} | ${fx(r.resamp)} | `
-    + `${fx(r.synthesis)} | ${r.total ? `${f1(r.total.level, 3)} dB, ${f1(r.total.lsd50, 2)} dB` : '-'} | `
+  say(`| ${r.name} | ${r.wav ? `${r.wav.eq} of ${r.wav.n}` : '-'} | ${r.active} | ${fx(r.r96)} | ${fx(r.resamp)} | ${fx(r.synthesis)} | `
+    + `${r.rawMax.toExponential(1)} | ${r.frame ? `${f1(r.frame.ser)} dB (${f1(r.frame.level, 3)} dB)` : '-'} | `
     + `${r.loudFrames ? `${f1(r.loudFrames.p95, 2)} dB (${r.loudFrames.shared95 === null ? '-' : `${f1(r.loudFrames.shared95, 2)} dB`})` : '-'} | `
-    + `${r.pitch.notes ? `${f1(r.pitch.worstApp, 2)} / ${f1(r.pitch.worstGap, 2)} c` : '-'} |`);
+    + `${r.pitch.notes ? `${f1(r.pitch.worstApp, 2)} / ${f1(r.pitch.worstGap, 2)} c` : '-'} | ${r.board.changing}, ${r.board.bad} |`);
 }
 say();
 say(failures.length ? `## PAC SOUND GATES FAILED: ${failures.length}\n${failures.map((f) => `- ${f}`).join('\n')}` : '## PAC SOUND GATES PASS');
