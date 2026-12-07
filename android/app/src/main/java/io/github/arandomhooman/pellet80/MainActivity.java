@@ -18,6 +18,7 @@ import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
+import android.view.Display;
 import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.View;
@@ -63,6 +64,11 @@ public class MainActivity extends Activity {
     private boolean noisyRegistered = false;
     private float gestureTopCss = Float.NaN;
     private float gestureBottomCss = Float.NaN;
+    /** The insets Android last gave the WebView with the status and navigation bars hidden, as hideSystemBars() asks,
+     *  and the window's bounds and rotation then. Null before that, and in a split screen or a window. */
+    private WindowInsets barsHiddenInsets;
+    private Rect barsHiddenBounds;
+    private int barsHiddenRotation;
 
     private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
         @Override
@@ -113,6 +119,9 @@ public class MainActivity extends Activity {
         webView.setWebChromeClient(new RomPickerChromeClient());
         webView.addJavascriptInterface(new AndroidApp(this), "AndroidApp");
         webView.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> updateGestureExclusion(v));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            webView.setOnApplyWindowInsetsListener((v, insets) -> v.onApplyWindowInsets(steadyInsets(insets)));
+        }
 
         setContentView(
             webView,
@@ -259,6 +268,35 @@ public class MainActivity extends Activity {
                     | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
             );
         }
+    }
+
+    /**
+     * The insets the page lays itself out by. The WebView turns them into the page's safe area, which pads the page
+     * (src/style.css). A swipe up from the bottom edge starts Android's Home gesture, and Android then shows the
+     * status and navigation bars until the swipe ends, even when it ends back in the game. Passed on as they come,
+     * those bars pad the page for that moment and the D-pad moves under the thumb. So while a bar shows, the page
+     * keeps the insets Android last gave it with both bars hidden, as long as the window has the size and the
+     * rotation it had then. The display cutout is in those insets and keeps its room. In a split screen or a window
+     * the bars stay, and the insets go on as they come.
+     */
+    private WindowInsets steadyInsets(WindowInsets insets) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return insets;
+        if (isInMultiWindowMode()) {
+            barsHiddenInsets = null;
+            return insets;
+        }
+        Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
+        Display display = getDisplay();
+        int rotation = display != null ? display.getRotation() : -1;
+        if (!insets.isVisible(WindowInsets.Type.statusBars()) && !insets.isVisible(WindowInsets.Type.navigationBars())) {
+            barsHiddenInsets = insets;
+            barsHiddenBounds = new Rect(bounds);
+            barsHiddenRotation = rotation;
+            return insets;
+        }
+        boolean sameWindow = barsHiddenInsets != null && bounds.equals(barsHiddenBounds)
+            && rotation == barsHiddenRotation;
+        return sameWindow ? barsHiddenInsets : insets;
     }
 
     private void updateGestureExclusion(View v) {
