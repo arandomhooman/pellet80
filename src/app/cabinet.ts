@@ -136,8 +136,8 @@ export function pressQuit() {
     saveGame();
     showToast(
       savedGame()
-        ? 'Tap QUIT? again to go back to the title screen. Your game is saved, and CONT picks it up.'
-        : 'Tap QUIT? again to go back to the title screen. This game will be lost.',
+        ? 'Press QUIT? again to go back to the title screen. Your game is saved, and CONT picks it up.'
+        : 'Press QUIT? again to go back to the title screen. This game will be lost.',
       quitConfirm.ms,
     );
     syncUi();
