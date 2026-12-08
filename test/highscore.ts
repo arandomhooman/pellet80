@@ -1,8 +1,8 @@
 // BEST-5 high-score table validation, serialization and merge policy (src/highscore.ts), using synthetic fixtures only
 // (zero ROM bytes). Run via `npm test`.
 import {
-  HIGH_TABLE_ENTRIES, SCORE_MAX, hasHighTable, highTablesEqual, mergeHighTable, parseHighTable, serializeHighTable,
-  validateHighTable, type HighTable,
+  HIGH_TABLE_ENTRIES, SCORE_MAX, hasHighTable, highRowState, highTablesEqual, mergeHighTable, parseHighTable,
+  serializeHighTable, validateHighTable, type HighTable,
 } from '../src/highscore.ts';
 import type { GameKind } from '../src/machine.ts';
 
@@ -102,6 +102,52 @@ for (const kind of ['superpac', 'pacnpal'] as const) {
   check(highTablesEqual(mergeHighTable(SYNTH, higher), higher), 'new higher entry: takes current');
   check(highTablesEqual(mergeHighTable(SYNTH, updatedName), updatedName), 'equal scores with updated initials: takes current');
   check(highTablesEqual(mergeHighTable(SYNTH, weaker), SYNTH), 'lower rank score: keeps stored table');
+}
+
+// ---- highRowState: SETTINGS HIGH SCORE row's RESET button and span.score
+{
+  const tie30: HighTable = [
+    { score: 30000, stage: 2, name: 'T.T' },
+    { score: 30000, stage: 0, name: 'A.A' },
+    { score: 30000, stage: 0, name: 'B.B' },
+    { score: 30000, stage: 0, name: 'C.C' },
+    { score: 30000, stage: 0, name: 'D.D' },
+  ];
+  const r = (s: Parameters<typeof highRowState>[0]) => highRowState(s);
+
+  // fresh boot, nothing stored, untouched factory table: disabled, shows fresh
+  let out = r({ fresh: 30000, stored: 0, storedTable: null, booted: true, running: 30000, hasCustomTable: false });
+  check(!out.live && out.score === 30000, 'fresh Super Pac-Man / Pac & Pal boot: not live, shows 30000');
+
+  out = r({ fresh: 0, stored: 0, storedTable: null, booted: true, running: 0, hasCustomTable: false });
+  check(!out.live && out.score === 0, 'fresh Pac-Man boot: not live, shows 0');
+
+  // higher scalar high score without custom table: live, shows best
+  out = r({ fresh: 30000, stored: 50000, storedTable: null, booted: true, running: 50000, hasCustomTable: false });
+  check(out.live && out.score === 50000, 'higher scalar score: live, shows 50000');
+
+  // custom table stored at defaultHigh (scalar high not stored): live, shows 30000
+  out = r({ fresh: 30000, stored: 0, storedTable: tie30, booted: true, running: 30000, hasCustomTable: true });
+  check(out.live && out.score === 30000, 'custom table at defaultHigh on title: live, shows 30000');
+
+  // same custom table at defaultHigh, viewed from test mode (!booted): still live and shows 30000, not 0
+  out = r({ fresh: 30000, stored: 0, storedTable: tie30, booted: false, running: 0, hasCustomTable: false });
+  check(out.live && out.score === 30000, 'custom table at defaultHigh in test mode: live, shows 30000 (not 0)');
+
+  // custom table live in RAM only (not yet stored, e.g. right after toggling SAVE HIGH SCORE): live
+  out = r({ fresh: 30000, stored: 0, storedTable: null, booted: true, running: 30000, hasCustomTable: true });
+  check(out.live && out.score === 30000, 'custom table live in RAM at defaultHigh: live, shows 30000');
+
+  // test mode with nothing stored and running ignored: not live, shows fresh
+  out = r({ fresh: 30000, stored: 0, storedTable: null, booted: false, running: 99990, hasCustomTable: false });
+  check(!out.live && out.score === 30000, 'test mode with nothing stored ignores running: not live, shows 30000');
+
+  // stored table from LIVES 3 (35,000) viewed under LIVES 5 (fresh 40,000)
+  const tbl35: HighTable = [{ score: 35000, stage: 3, name: 'L.3' }, ...tie30.slice(1)];
+  out = r({ fresh: 40000, stored: 35000, storedTable: tbl35, booted: true, running: 40000, hasCustomTable: true });
+  check(out.live && out.score === 40000, 'stored 35,000 table under LIVES 5 title: live, shows 40000');
+  out = r({ fresh: 40000, stored: 35000, storedTable: tbl35, booted: false, running: 0, hasCustomTable: false });
+  check(out.live && out.score === 35000, 'stored 35,000 table under LIVES 5 test mode: live, shows 35000');
 }
 
 console.log(fails ? `${fails} failures` : 'HIGHSCORE OK');

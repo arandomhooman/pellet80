@@ -182,6 +182,13 @@ function wireTouch() {
     }
     if (session.paused) setPaused(false);
     else if (!m.inGame) return;   // start screens: COIN, then 1P / 2P
+    if (m.inNameEntry) {
+      // name entry: a swipe or key pulses 3 frames (one letter on both Super Pac-Man and Pac & Pal), while a held
+      // on-screen D-pad repeats via session.padDir once the pulse ends and stops on release
+      m.dir = d;
+      session.dirPulse = 3;
+      return;
+    }
     m.dir = d;   // held, as a joystick left in that direction; as on screen (Machine mirrors it while flipped)
   };
   // A tap on the picture skips the power-on self-test. It does not resume a paused game: a finger that brushes the
@@ -212,6 +219,12 @@ function wireGamepad() {
       }
       if (session.paused) setPaused(false);
       else if (!m.inGame) return;
+      if (m.inNameEntry) {
+        session.padDir = d;
+        m.dir = d;
+        session.dirPulse = 3;
+        return;
+      }
       m.dir = d;
     },
     onDirRelease: () => { session.padDir = -1; },

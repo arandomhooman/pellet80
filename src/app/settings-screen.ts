@@ -7,6 +7,7 @@ import {
 } from '../settings.ts';
 import { barMode, Confirm } from '../ui.ts';
 import { BUZZ } from '../haptics.ts';
+import { highRowState } from '../highscore.ts';
 import type { GameKind } from '../machine.ts';
 import { showToast, syncUi } from './bar.ts';
 import { ensureLoop, restartClock } from './clock.ts';
@@ -14,7 +15,7 @@ import { make, pickerEl, settingsEl } from './dom.ts';
 import { buzz } from './frame.ts';
 import { applyScalingSetting, updateGestureExclusion } from './layout.ts';
 import { gameClass, gameLabel, restartGame } from './picker.ts';
-import { clearStoredHigh, dropSavedHigh, saveHigh, storedHigh } from './saves.ts';
+import { clearStoredHigh, dropSavedHigh, saveHigh, storedHigh, storedHighTable } from './saves.ts';
 import { quitConfirm, session, settings, sound, startConfirm, uiState } from './state.ts';
 
 /** The screen was opened over a paused game: the rows a game in progress must not change are locked. It cannot change
@@ -169,22 +170,26 @@ function highScoreResetRow(kind: GameKind) {
       ask.setAttribute('aria-expanded', 'false');
     }
     const m = session.machine;
-    // RESET puts back the high score a fresh boot shows, so it has something to do only for a stored or running
-    // score above that one (the stored one may be that very score: it is kept as the board showed it). Otherwise the
-    // row shows that score on the value button, as the game does. The board knows it from its last boot, so in test
-    // mode too (SETTINGS opens on the start screens, in test mode and over a paused game, all after a boot); the
-    // running score counts only while booted. Over a paused game RESET is locked, like SAVE HIGH SCORE above it: the
-    // game holds the score.
-    const fresh = m?.defaultHigh ?? 0;
-    const best = Math.max(storedHigh(kind), m?.booted ? m.high : 0);
-    const live = best > fresh;
+    // RESET puts back the high score and factory BEST-5 table a fresh boot shows, so it has something to do whenever a
+    // stored or running score beats that default, or whenever a custom BEST-5 table is stored or live on the board
+    // (even when the top score equals the default). Otherwise the row shows the fresh score on the value button, as
+    // the game does. The board knows its boot default from its last boot, so in test mode too; the running score counts
+    // only while booted. Over a paused game RESET is locked, like SAVE HIGH SCORE above it: the game holds the score.
+    const { live, score: shownScore } = highRowState({
+      fresh: m?.defaultHigh ?? 0,
+      stored: storedHigh(kind),
+      storedTable: storedHighTable(kind),
+      booted: !!m?.booted,
+      running: m?.high ?? 0,
+      hasCustomTable: !!m?.hasCustomTable,
+    });
     const armed = highConfirm.armed('high', performance.now());
     value.disabled = !live || inGame;
     line.classList.toggle('locked', inGame);
     value.classList.toggle('confirm', armed && live);
-    value.textContent = !live ? String(fresh) : armed ? 'RESET?' : 'RESET';
+    value.textContent = !live ? String(shownScore) : armed ? 'RESET?' : 'RESET';
     score.hidden = !live;
-    score.textContent = live ? String(best) : '';
+    score.textContent = live ? String(shownScore) : '';
   };
   value.addEventListener('click', () => {
     if (inGame) return;

@@ -9,7 +9,7 @@ import { barMode } from '../ui.ts';
 import { showToast, syncUi } from './bar.ts';
 import { ensureLoop, restartClock } from './clock.ts';
 import { coinBtn, overlayOpen, p1Btn, p2Btn } from './dom.ts';
-import { dropSave, saveGame, saveHigh, savedGame, storedHigh } from './saves.ts';
+import { dropSave, saveGame, saveHigh, savedGame, storedHigh, storedHighTable } from './saves.ts';
 import {
   canStart, quitConfirm, rawSwitches, session, settings, sound, startConfirm, uiState,
 } from './state.ts';
@@ -112,6 +112,7 @@ function resetBegins() {
  *  TO APPLY): at once, or on a board whose self-test is long, over the next display frames, the screen black meanwhile
  *  (src/app/frame.ts: stepHidden). */
 export function powerOn(m: Machine, selfTest: boolean) {
+  pendingBootHigh = null;
   resetBegins();
   if (selfTest) {
     m.powerOn(false);
@@ -194,9 +195,17 @@ export function continueGame(): boolean {
   }
   // the program put back never saw TEST (no game is saved in TEST's session), and the one that did is gone with
   // its reset: without this, CONT in the frame before that reset left the session on, and the game unsaved
+  pendingBootHigh = null;
   session.testSession = false;
   const current = settings.saveHigh ? Math.max(prevHigh, storedHigh(m.kind)) : prevHigh;
   m.setHigh(resumeHigh(settings.saveHigh && !save.noHigh, current, { high: m.high, scores: m.scores }));
+  if (settings.saveHigh && !save.noHigh) {
+    const table = storedHighTable(m.kind);
+    if (table) m.injectHighTable(table);
+  } else {
+    // clear any stale initials carried in the snapshot's RAM even when resumeHigh kept a non-zero live score
+    m.resetHighTable();
+  }
   sound.flushStream();
   session.streamReset = false;
   session.paused = false;
@@ -235,18 +244,42 @@ export function pressRack() {
 }
 
 // ---- booting
-/** The first attract frame after a reset: the machine's status is valid from here; put the kept high score
- *  back. The switches the program took in are the ones noted when the reset began; a reset the app did not start
- *  (the watchdog's, after the program crashed) has them noted here. */
+/** The board whose boot still waits for `settled` before the kept high score and BEST-5 table go back (Super Pac-Man's
+ *  boot frame 395 is one frame before 0xC000: JSR 0xEB3B builds the factory table on frame 396). */
+let pendingBootHigh: Machine | null = null;
+
+/** The first attract frame after a reset: the machine's status is valid from here, and the switches the program took in
+ *  are recorded (those noted when the reset began, or as they stand for a watchdog reset). Writing the kept high score
+ *  and BEST-5 table waits for `settled` (the boot frame itself on the Pac-Man board and on every hidden run; frame 397
+ *  on Super Pac-Man and frame 806 on Pac & Pal on a live boot, past frame 396's 0xEB3B table build and the self-test
+ *  crosshatch). */
 export function onBoot() {
   const m = session.machine;
-  if (!m || !m.justBooted) return;
-  m.justBooted = false;
-  session.latched = session.nextLatch ?? latch(settings);
-  session.nextLatch = null;
-  session.testSession = false;
-  if (settings.saveHigh) m.injectHigh(storedHigh(m.kind));
-  syncUi();
+  if (!m) {
+    pendingBootHigh = null;
+    return;
+  }
+  if (!m.booted) {
+    if (pendingBootHigh === m) pendingBootHigh = null;
+    return;
+  }
+  if (m.justBooted) {
+    m.justBooted = false;
+    session.latched = session.nextLatch ?? latch(settings);
+    session.nextLatch = null;
+    session.testSession = false;
+    pendingBootHigh = m;
+    syncUi();
+  }
+  if (pendingBootHigh === m && m.settled) {
+    pendingBootHigh = null;
+    if (settings.saveHigh) {
+      m.injectHigh(storedHigh(m.kind));
+      const table = storedHighTable(m.kind);
+      if (table) m.injectHighTable(table);
+    }
+    session.dirty = true;
+  }
 }
 
 /** The board is still in its power-on self-test (not one entered with TEST), which a tap may skip. */

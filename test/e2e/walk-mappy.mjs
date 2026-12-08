@@ -13,6 +13,7 @@ import { PAD, barOf, bridge, helpers, lsOps, shown, vibs } from './walk.mjs';
 const BAR_IDS = ['gameBtn', 'testBtn', 'rackBtn', 'quitBtn', 'coinBtn', 'p1Btn', 'p2Btn', 'contBtn', 'setBtn', 'muteBtn', 'pauseBtn'];
 const SAVE = (k) => `pellet80.${k}.resume`;
 const HIGH = (k) => `pellet80.${k}.high`;
+const TABLE = (k) => `pellet80.${k}.table`;
 const LABEL = { superpac: 'SPEED', pacnpal: 'FIRE' };
 const NAME = { superpac: 'SUPER PAC-MAN', pacnpal: 'PAC & PAL' };
 /** The bar's buttons on show, by id. */
@@ -1354,6 +1355,246 @@ export const MAPPY_SECTIONS = {
     h.expect(r.dom.settings === null && barOf(r) === 'attract' && !shown(r, 'coinBtn') && !r.dom.bar.p1Btn.disabled,
       `Pac-Man: back on the title at once, in FREE PLAY (${barOf(r)})`);
     if (dev) h.expect(r.machine.credits === -1, `Pac-Man: free play credits (${r.machine.credits})`);
+  },
+
+  // ------------------------------------------------------------------ BEST-5 high-score table and name-entry inputs
+  async initials(p, ctx) {
+    const h = mh(p, ctx);
+    await p.load();
+    await h.importRoms('superpac', 'pacnpal');
+    await p.eval('__e2e.connectPad()');
+    await h.pickSkip('superpac');
+    const dev = await h.dev();
+    if (!dev) return;   // poking a qualifying score into RAM requires a dev build (window.machine)
+
+    // ---- Super Pac-Man: 1 life via RESTART TO APPLY, qualifying score, all name-entry inputs, cold boot, RESET, CONT
+    await h.openSettings();
+    await h.setSetting('LIVES', '1');
+    await p.click('#dip .restart');
+    await h.untilBar('attract', 200);
+    await h.startGame(1, 300);
+    // save a pre-death game on pause, then unpause and poke a qualifying 1st-place score (50,000)
+    await p.click('#pauseBtn');
+    let o = await h.check('sp-saved');
+    h.expect(!!o.ls[SAVE('superpac')], 'Super Pac-Man: pre-death game saved on pause');
+    await p.click('#pauseBtn');
+    await p.eval(`__e2e.poke(${0x1000}, 0x00, 'set'); __e2e.poke(${0x1001}, 0x50, 'set'); __e2e.poke(${0x1002}, 0x00, 'set')`);
+    // hold a maze direction right into name entry so entry cleanup is exercised
+    await p.key('ArrowRight');
+    const tSpEntry = await p.pumpUntil('() => window.machine.inNameEntry', 4000);
+    await p.pump(4);
+    o = await h.check('sp-entry', {
+      inNE: await h.mval('window.machine.inNameEntry'),
+      ch0: await h.mval('window.machine.board.ram[0x1138 + 4]'),
+    }, { shot: true });
+    h.expect(tSpEntry > 0 && o.extra.inNE === true, `Super Pac-Man: entered name entry (${tSpEntry} ticks)`);
+    h.expect(!o.ls[SAVE('superpac')], 'Super Pac-Man: pre-death RESUME LEVEL save dropped on entering name entry');
+    h.expect(o.machine.dir === -1 && !o.machine.button && o.extra.ch0 === 0x41,
+      `Super Pac-Man: stick centred, button released, slot 0 starts on A (dir ${o.machine.dir}, ch 0x${o.extra.ch0.toString(16)})`);
+
+    // 1) swipe right moves exactly 1 letter (A -> B) and stops
+    await h.swipeMaze(70, 0);
+    await p.pump(12);
+    o = await h.check('sp-swipe');
+    let ch0 = await h.mval('window.machine.board.ram[0x1138 + 4]');
+    h.expect(o.machine.dir === -1 && ch0 === 0x42, `Super Pac-Man: swipe moves exactly 1 letter A -> B (dir ${o.machine.dir}, ch 0x${ch0.toString(16)})`);
+
+    // 2) ArrowRight key moves exactly 1 letter (B -> C) and stops
+    await p.key('ArrowRight');
+    await p.pump(12);
+    o = await h.check('sp-key');
+    ch0 = await h.mval('window.machine.board.ram[0x1138 + 4]');
+    h.expect(o.machine.dir === -1 && ch0 === 0x43, `Super Pac-Man: ArrowRight moves exactly 1 letter B -> C (dir ${o.machine.dir}, ch 0x${ch0.toString(16)})`);
+
+    // 3) paused on name entry, resumed by a swipe: unpauses AND moves exactly 1 letter (C -> D), does not spin
+    await p.click('#pauseBtn');
+    o = await h.check('sp-entry-paused');
+    h.expect(barOf(o) === 'paused', 'Super Pac-Man: paused on name entry');
+    await h.swipeMaze(70, 0);
+    await p.pump(12);
+    o = await h.check('sp-entry-pause-swipe');
+    ch0 = await h.mval('window.machine.board.ram[0x1138 + 4]');
+    h.expect(barOf(o) === 'play' && o.machine.dir === -1 && ch0 === 0x44,
+      `Super Pac-Man: swipe from pause resumes and moves exactly 1 letter C -> D (bar ${barOf(o)}, dir ${o.machine.dir}, ch 0x${ch0.toString(16)})`);
+
+    // confirm slot 0 ('D') with SPEED button (slot 1 initializes from 0x20 space to 0x41 'A')
+    await h.holdFire('sp-confirm-0', 4);
+    await p.pump(4);
+    const ch1Start = await h.mval('window.machine.board.ram[0x1138 + 5]');
+    h.expect(ch1Start === 0x41, `Super Pac-Man: SPEED confirms slot 0 and opens slot 1 on A (0x${ch1Start.toString(16)})`);
+
+    // 4) held on-screen D-pad repeats while held and stops immediately on release
+    const [dx, dy] = await p.center('.dpad [data-dir="3"]');
+    await p.touchStart(dx, dy);
+    await p.pump(56);   // past 32-frame repeat delay + ~3 repeat steps
+    const dpadHeld = await h.check('sp-dpad-held', { ch1: await h.mval('window.machine.board.ram[0x1138 + 5]') });
+    await p.touchEnd();
+    await p.pump(20);   // would step 2-3 more letters if not stopped on release
+    const dpadRel = await h.check('sp-dpad-released', { ch1: await h.mval('window.machine.board.ram[0x1138 + 5]') });
+    h.expect(dpadHeld.machine.dir === 3 && dpadHeld.extra.ch1 > 0x42,
+      `Super Pac-Man: held D-pad repeats (dir ${dpadHeld.machine.dir}, ch 0x${dpadHeld.extra.ch1.toString(16)})`);
+    h.expect(dpadRel.machine.dir === -1 && dpadRel.extra.ch1 === dpadHeld.extra.ch1,
+      `Super Pac-Man: D-pad stops immediately on release (dir ${dpadRel.machine.dir}, ch 0x${dpadRel.extra.ch1.toString(16)})`);
+
+    // confirm slot 1, then test gamepad hold & stop on slot 2, confirm slot 2
+    await h.holdFire('sp-confirm-1', 4);
+    await p.pump(4);
+    await p.eval(`__e2e.setPad({ ${PAD.RIGHT}: true })`);
+    await p.pump(56);
+    const padHeld = await h.check('sp-pad-held', { ch2: await h.mval('window.machine.board.ram[0x1138 + 6]') });
+    await p.eval(`__e2e.setPad({ ${PAD.RIGHT}: false })`);
+    await p.pump(20);
+    const padRel = await h.check('sp-pad-released', { ch2: await h.mval('window.machine.board.ram[0x1138 + 6]') });
+    h.expect(padHeld.machine.dir === 3 && padHeld.extra.ch2 > 0x42 &&
+      padRel.machine.dir === -1 && padRel.extra.ch2 === padHeld.extra.ch2,
+    `Super Pac-Man: gamepad repeats while held and stops on release (0x${padHeld.extra.ch2.toString(16)} -> 0x${padRel.extra.ch2.toString(16)})`);
+
+    const wantName = String.fromCharCode(0x44, dpadRel.extra.ch1, padRel.extra.ch2);
+    await h.holdFire('sp-confirm-2', 4);
+    const tDone = await p.pumpUntil('() => !window.machine.inNameEntry', 60);
+    o = await h.check('sp-entry-done', { tDone, tbl: await h.mval('window.machine.highTable') });
+    const storedSp = o.ls[TABLE('superpac')] ? JSON.parse(o.ls[TABLE('superpac')]) : null;
+    h.expect(tDone >= 0 && storedSp?.[0]?.name === wantName && storedSp?.[0]?.score >= 50000,
+      `Super Pac-Man: table saved immediately when name entry ends (${wantName}: ${JSON.stringify(storedSp?.[0])})`);
+
+    // wait for attract, reload, and run a COLD boot WITH self-test (past frame 396 0xEB3B!)
+    await h.untilBar('attract', 600);
+    await p.reload();
+    await h.pick('superpac');
+    const tCold = await p.pumpUntil('() => window.machine && window.machine.settled', 600);
+    await p.pump(5);
+    o = await h.check('sp-cold-boot', { tbl: await h.mval('window.machine.highTable') }, { shot: true });
+    h.expect(tCold > 0 && o.machine.high === storedSp[0].score && o.extra.tbl?.[0]?.name === wantName,
+      `Super Pac-Man: cold boot past frame 396 restores both top score and table (${o.machine.high}, ${o.extra.tbl?.[0]?.name})`);
+
+    // HIGH SCORE RESET: clears both high and table, restores factory table; also enabled for custom table at defaultHigh
+    await h.openSettings();
+    let hr = await h.highRow();
+    h.expect(hr?.score === String(storedSp[0].score) && hr.value === 'RESET',
+      `Super Pac-Man: HIGH SCORE row shows ${storedSp[0].score} beside RESET (${JSON.stringify(hr)})`);
+    await h.clickSetting('HIGH SCORE');
+    await h.clickSetting('HIGH SCORE');
+    o = await h.check('sp-reset', { hr: await h.highRow(), custom: await h.mval('window.machine.hasCustomTable') });
+    h.expect(!(HIGH('superpac') in o.ls) && !(TABLE('superpac') in o.ls) && !o.extra.custom &&
+      o.extra.hr?.score === null && o.extra.hr?.value === '30000',
+    `Super Pac-Man: HIGH SCORE RESET clears high + table and restores factory table (${JSON.stringify(o.extra.hr)}, custom ${o.extra.custom})`);
+    await h.settingsDone();
+
+    // custom table at defaultHigh (30,000, no scalar high key): RESET still enabled and span.score shows 30000
+    const tie30 = [
+      { score: 30000, stage: 2, name: 'T.T' },
+      { score: 30000, stage: 0, name: 'A.A' },
+      { score: 30000, stage: 0, name: 'B.B' },
+      { score: 30000, stage: 0, name: 'C.C' },
+      { score: 30000, stage: 0, name: 'D.D' },
+    ];
+    await p.eval(`localStorage.setItem('${TABLE('superpac')}', ${JSON.stringify(JSON.stringify(tie30))})`);
+    await h.openSettings();
+    hr = await h.highRow();
+    h.expect(hr?.score === '30000' && hr.value === 'RESET',
+      `Super Pac-Man: custom table at defaultHigh enables RESET with span.score 30000 (${JSON.stringify(hr)})`);
+    await h.clickSetting('HIGH SCORE');
+    await h.clickSetting('HIGH SCORE');
+    o = await h.check('sp-reset-tie30', { hr: await h.highRow() });
+    h.expect(!(TABLE('superpac') in o.ls) && o.extra.hr?.score === null && o.extra.hr?.value === '30000',
+      `Super Pac-Man: RESET clears defaultHigh custom table (${JSON.stringify(o.extra.hr)})`);
+    await h.settingsDone();
+
+    // CONT reconciliation: ON injects latest stored table; OFF clears stale snapshot initials back to factory table
+    await h.startGame(1, 300);
+    await p.click('#pauseBtn');
+    await h.quit('sp-cont-quit');
+    const zz = [
+      { score: 55500, stage: 4, name: 'Z.Z' },
+      { score: 30000, stage: 0, name: 'A.A' },
+      { score: 30000, stage: 0, name: 'B.B' },
+      { score: 30000, stage: 0, name: 'C.C' },
+      { score: 30000, stage: 0, name: 'D.D' },
+    ];
+    await p.eval(`localStorage.setItem('${TABLE('superpac')}', ${JSON.stringify(JSON.stringify(zz))})`);
+    await h.touchButton('#contBtn');
+    o = await h.check('sp-cont-on', { tbl: await h.mval('window.machine.highTable') });
+    h.expect(o.extra.tbl?.[0]?.name === 'Z.Z' && o.extra.tbl?.[0]?.score === 55500,
+      `Super Pac-Man: CONT with SAVE HIGH SCORE ON reconciles stored table (${JSON.stringify(o.extra.tbl?.[0])})`);
+    // re-save while Z.Z is in RAM, QUIT, turn SAVE HIGH SCORE OFF, then CONT: stale Z.Z must be wiped to factory
+    await p.click('#pauseBtn');
+    await p.pump(4);
+    await p.click('#pauseBtn');
+    await h.quit('sp-cont-off-quit');
+    await h.openSettings();
+    await h.setSetting('SAVE HIGH SCORE', 'OFF');
+    await h.settingsDone();
+    await h.touchButton('#contBtn');
+    o = await h.check('sp-cont-off', { custom: await h.mval('window.machine.hasCustomTable') });
+    h.expect(o.extra.custom === false,
+      `Super Pac-Man: CONT with SAVE HIGH SCORE OFF clears stale snapshot initials (custom ${o.extra.custom})`);
+    await h.quit('sp-cont-done-quit');
+    await h.openSettings();
+    await h.setSetting('SAVE HIGH SCORE', 'ON');
+    await h.settingsDone();
+    await p.click('#gameBtn');
+
+    // ---- Pac & Pal: held FIRE across death/GAME OVER does not lock 'A', swipe moves 1 letter, D-pad repeats & stops
+    await h.pickSkip('pacnpal');
+    await h.openSettings();
+    await h.setSetting('LIVES', '1');
+    await p.click('#dip .restart');
+    await h.untilBar('attract', 200);
+    await h.startGame(1, 320);
+    await p.eval(`__e2e.poke(${0x116a}, 0x00, 'set'); __e2e.poke(${0x116b}, 0x50, 'set'); __e2e.poke(${0x116c}, 0x00, 'set')`);
+    // hold FIRE continuously across last death and GAME OVER into name entry (tests 0xB15C frame-0 bug guard!)
+    const [fx, fy] = await p.center('#fire');
+    await p.touchStart(fx, fy);
+    const tPpEntry = await p.pumpUntil('() => window.machine.inNameEntry', 5000);
+    await p.pump(4);
+    o = await h.check('pp-entry', {
+      inNE: await h.mval('window.machine.inNameEntry'),
+      slot: await h.mval('window.machine.board.ram[0x1085]'),
+    }, { shot: true });
+    await p.touchEnd();
+    await p.pump(2);
+    h.expect(tPpEntry > 0 && o.extra.inNE === true && o.extra.slot === 0,
+      `Pac & Pal: held FIRE across GAME OVER does not auto-confirm A (ticks ${tPpEntry}, slot ${o.extra.slot})`);
+    h.expect(!isOn(o) && !o.machine.button && o.machine.dir === -1,
+      `Pac & Pal: FIRE released and stick centred on entering name entry (on ${isOn(o)}, btn ${o.machine.button}, dir ${o.machine.dir})`);
+
+    // swipe right moves exactly 1 letter (A -> B), confirmed by FIRE
+    await h.swipeMaze(70, 0);
+    await p.pump(12);
+    await h.holdFire('pp-confirm-0', 4);
+    await p.pump(4);
+    o = await h.check('pp-slot0', {
+      slot: await h.mval('window.machine.board.ram[0x1085]'),
+      name: await h.mval('window.machine.highTable?.[0]?.name'),
+    });
+    h.expect(o.extra.slot === 1 && o.extra.name === 'B  ',
+      `Pac & Pal: swipe moves exactly 1 letter A -> B (slot ${o.extra.slot}, name ${JSON.stringify(o.extra.name)})`);
+
+    // held D-pad repeats on slot 1 and stops on release (Pac & Pal repeats every ~12-13f)
+    const [pdx, pdy] = await p.center('.dpad [data-dir="3"]');
+    await p.touchStart(pdx, pdy);
+    await p.pump(45);
+    const ppHeldDir = await h.mval('window.machine.dir');
+    await p.touchEnd();
+    await p.pump(20);   // 20 frames idle would advance 1-2 more letters if not stopped
+    const ppRelDir = await h.mval('window.machine.dir');
+    await h.holdFire('pp-confirm-1', 4);
+    await p.pump(4);
+    await h.holdFire('pp-confirm-2', 4);
+    const tPpDone = await p.pumpUntil('() => !window.machine.inNameEntry', 60);
+    o = await h.check('pp-entry-done', { ppHeldDir, ppRelDir, tPpDone });
+    const storedPp = o.ls[TABLE('pacnpal')] ? JSON.parse(o.ls[TABLE('pacnpal')]) : null;
+    h.expect(ppHeldDir === 3 && ppRelDir === -1 && tPpDone >= 0 &&
+      storedPp?.[0]?.name?.startsWith('B') && storedPp[0].name.charCodeAt(1) > 0x42 && storedPp[0].name[2] === 'A',
+    `Pac & Pal: D-pad repeats and stops on release; table saved (${JSON.stringify(storedPp?.[0])})`);
+
+    // reload and pickSkip: Pac & Pal table survives reload
+    await h.untilBar('attract', 600);
+    await p.reload();
+    await h.pickSkip('pacnpal');
+    o = await h.check('pp-reload', { tbl: await h.mval('window.machine.highTable') }, { shot: true });
+    h.expect(o.extra.tbl?.[0]?.name === storedPp[0].name && o.extra.tbl?.[0]?.score === storedPp[0].score,
+      `Pac & Pal: BEST-5 table persists across reload (${JSON.stringify(o.extra.tbl?.[0])})`);
   },
 };
 

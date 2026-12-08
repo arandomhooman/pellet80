@@ -856,8 +856,9 @@ function initialsChecks(set: string, kind: MappyKind, base: Settings, pool: Chip
     m.justBooted = false;
     m.injectHighTable(saved);
     runUntil(m, () => false, 30);
-    check(m.hasCustomTable && highTablesEqual(m.highTable, saved) && m.high === saved[0].score,
-      'non-hidden cold boot: restored table once settled holds 30 frames on');
+    check(m.hasCustomTable && highTablesEqual(m.highTable, saved) && m.high === saved[0].score &&
+      hudHigh(m).trim() === String(saved[0].score),
+    `non-hidden cold boot: restored table and HUD (${hudHigh(m).trim()}) once settled hold 30 frames on`);
   }
 }
 

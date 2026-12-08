@@ -107,3 +107,20 @@ export function mergeHighTable(stored: HighTable | null, current: HighTable): Hi
   }
   return current;
 }
+
+/** What the SETTINGS HIGH SCORE row shows and whether RESET has anything to clear. `live` is true when a stored or
+ *  running score beats `fresh` (the board's boot default), or when a custom BEST-5 table is stored or live on the
+ *  board (even when the top score equals `fresh`). `score` is the number beside RESET while `live`, or `fresh` while
+ *  not `live`. */
+export function highRowState(s: {
+  fresh: number;
+  stored: number;
+  storedTable: HighTable | null;
+  booted: boolean;
+  running: number;
+  hasCustomTable: boolean;
+}): { live: boolean; score: number } {
+  const best = Math.max(s.stored, s.storedTable?.[0]?.score ?? 0, s.booted ? s.running : 0);
+  const live = best > s.fresh || !!s.storedTable || s.hasCustomTable;
+  return { live, score: live ? best : s.fresh };
+}

@@ -11,7 +11,7 @@ import { presentCrt } from './crt.ts';
 import { ctx } from './dom.ts';
 import { canvasScale } from './layout.ts';
 import { dropSave, saveGame, saveHigh } from './saves.ts';
-import { rawSwitches, session, settings, sound } from './state.ts';
+import { rawSwitches, releaseHeld, session, settings, sound } from './state.ts';
 
 const AUTOSAVE_MS = 4000;
 let lastSave = 0;
@@ -28,14 +28,19 @@ export function stepBoard(m: Machine) {
   m.service = session.serviceSwitch;
   if (m.service) session.testSession = true;   // the program sees the switch in this frame: it will reset
   m.rack = session.rackFrames > 0;
-  m.button = session.button !== 0;
+  // Pac & Pal's name-entry routine (0xB000) runs its first button poll (0xB15C) on the very frame it starts while its
+  // edge-latch is 0, so a button held across the post-death GAME OVER banner would lock 'A' into slot 0 before
+  // `inNameEntry` is observed; gate the button while dead before name entry starts.
+  m.button = session.button !== 0 && !(m.inGame && !m.playing && !m.inNameEntry && m.lives === 0);
   if (session.rackFrames > 0) session.rackFrames--;
-  if (rawSwitches()) {
-    // test mode: a swipe or key is a press let go after `dirPulse` frames; then the D-pad, if still held, takes over
+  if (rawSwitches() || m.inNameEntry) {
+    // test mode and name entry: a swipe or key is a press let go after `dirPulse` frames; then the D-pad or gamepad,
+    // if still held, takes over
     if (session.dirPulse > 0) session.dirPulse--;
     else m.dir = session.padDir;
   }
   const wasInGame = m.inGame;
+  const wasInNameEntry = m.inNameEntry;
   m.frame();
   session.dirty = true;
 
@@ -53,6 +58,22 @@ export function stepBoard(m: Machine) {
   if (event !== null) buzz(event);
 
   onBoot();
+  if (m.inNameEntry !== wasInNameEntry) {
+    if (m.inNameEntry) {
+      // entering name entry: centre the stick carried from maze play, let go of any held touch/button, and drop the
+      // stale pre-death RESUME LEVEL save now rather than waiting for attract
+      m.dir = -1;
+      session.dirPulse = 0;
+      releaseHeld();
+      if (m.booted && !session.testSession) dropSave();
+      syncUi();
+    } else {
+      // leaving name entry: drop any leftover pulse direction (e.g. before P2's turn in 2P) and save completed initials
+      m.dir = -1;
+      session.dirPulse = 0;
+      saveHigh();
+    }
+  }
   if (m.inGame !== wasInGame) {
     saveHigh();
     // GAME OVER. A reset mid-game keeps the last save, the one TEST brings too: Pac & Pal's program reports itself
