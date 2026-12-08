@@ -2,9 +2,12 @@
 // the MANAGE ROMS screen that lists what is stored and removes it.
 import { Confirm } from '../ui.ts';
 import {
-  CHIP_SPECS, hasAnyGameChips, importRomBuffers, missingChips, neededChips, type ChipId, type ChipPool,
+  CHIP_SPECS, GAME_CHIPS, SUPERPAC_MIDWAY, hasAnyGameChips, importRomBuffers, missingChips, neededChips, type ChipId,
+  type ChipPool,
 } from '../board/romset.ts';
-import { STORE_TIMEOUT_MS, clearAllRoms, loadChipPool, removeGameRoms, saveChipPool } from '../board/romstore.ts';
+import {
+  STORE_TIMEOUT_MS, clearAllRoms, loadChipPool, removeChips, removeGameRoms, saveChipPool,
+} from '../board/romstore.ts';
 import { ALL_GAMES, type GameKind } from '../machine.ts';
 import { importStatus, versionsReady, type Tone } from '../romtext.ts';
 import { byoStatusEl, importBtn, make, manageBtn, romInput, romsEl } from './dom.ts';
@@ -210,9 +213,17 @@ function removeButton(
   return button;
 }
 
+/** Super Pac-Man's REMOVE MIDWAY: offered while its Midway version's own chips (superpacm.zip's) are stored beside
+ *  other chips of the game, so that it removes less than REMOVE. It keeps the Namco version, and the chips both
+ *  versions use. Nothing offers the Namco version's removal alone: the Midway version runs on its chips too. */
+function midwayRemovable(): boolean {
+  return SUPERPAC_MIDWAY.some((c) => !!chipPool[c]) &&
+    GAME_CHIPS.superpac.some((c) => !SUPERPAC_MIDWAY.includes(c) && !!chipPool[c]);
+}
+
 /** One game's card: how many of its chips are stored (of the chip set closest to complete), which versions are
  *  complete for a game that has two, which chips are missing, and REMOVE once it has any of its own. REMOVE drops
- *  every version, and its confirm says so when there are two. */
+ *  every version, and its confirm says so when there are two; Super Pac-Man may add REMOVE MIDWAY. */
 function gameCard(kind: GameKind, now: number): HTMLElement {
   const card = make('div', 'rom-card'), head = make('div', 'rom-head');
   const need = neededChips(kind, chipPool), have = need.filter((c) => !!chipPool[c]).length;
@@ -244,6 +255,20 @@ function gameCard(kind: GameKind, now: number): HTMLElement {
       { key: kind, cls: 'danger', label: 'REMOVE', armedLabel, failText: 'REMOVE FAILED', remove },
       now,
     ));
+    if (kind === 'superpac' && midwayRemovable()) {
+      const removeMidway = async () => {
+        await removeChips(SUPERPAC_MIDWAY, chipPool);
+        if (session.machine?.kind === kind) session.machine = null;
+        setStatus(`REMOVED ${gameLabel(kind)} MIDWAY ROMS`, '');
+      };
+      actions.append(removeButton(
+        {
+          key: 'superpac-midway', cls: 'danger', label: 'REMOVE MIDWAY', armedLabel: 'REMOVE MIDWAY?',
+          failText: 'REMOVE FAILED', remove: removeMidway,
+        },
+        now,
+      ));
+    }
     card.append(actions);
   }
   return card;

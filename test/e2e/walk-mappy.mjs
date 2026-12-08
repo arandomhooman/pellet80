@@ -131,6 +131,52 @@ function mh(p, ctx) {
     },
     /** The SETTINGS rows' labels, with their * marks. */
     rows: () => p.eval(`[...document.querySelectorAll('#dip .row:not([hidden]) .label')].map((e) => e.textContent)`),
+    /** How CLEAR ALL looks on MANAGE ROMS beside a REMOVE and the IMPORT ROM button. */
+    clearAllLook: () => p.eval(`(() => {
+      const b = document.querySelector('#roms .act.danger'), r = document.querySelector('#roms .rom-actions .danger');
+      const i = document.querySelector('#roms .act:not(.danger)');
+      if (!b || !r || !i) return null;
+      const c = getComputedStyle(b), rc = getComputedStyle(r);
+      return {
+        text: b.textContent, color: c.color, border: c.borderTopColor, background: c.backgroundColor,
+        removeColor: rc.color, removeBorder: rc.borderTopColor, width: b.offsetWidth, importWidth: i.offsetWidth,
+        height: b.offsetHeight,
+      };
+    })()`),
+    /** RESTART TO APPLY on the SETTINGS screen: shown (true), there but hidden (false), or not there (null). */
+    restartShown: () => p.eval(`(() => { const b = document.querySelector('#dip .restart'); return b ? !b.hidden : null; })()`),
+    /** The list of values open under setting `key`'s row (null: none): its group headings, how many values it holds,
+     *  the ones marked as in use, and whether the row's value button says the list is open. */
+    choiceList: (key) => p.eval(`(() => {
+      const ul = document.querySelector('#dip ul.choices#list-${key}');
+      if (!ul) return null;
+      const picks = [...ul.querySelectorAll('.choice')];
+      return {
+        groups: [...ul.querySelectorAll('.group')].map((g) => g.textContent),
+        choices: picks.length,
+        on: picks.filter((c) => c.classList.contains('on') && c.getAttribute('aria-pressed') === 'true').map((c) => c.textContent),
+        expanded: document.querySelector('#dip .row:has(.ask[aria-controls="help-${key}"]) .val').getAttribute('aria-expanded'),
+      };
+    })()`),
+    /** Click the value `text` in the open list of values; false when there is no such value. */
+    async pickChoice(text) {
+      const sel = await p.eval(`(() => {
+        const b = [...document.querySelectorAll('#dip ul.choices .choice')].find((c) => c.textContent === ${JSON.stringify(text)});
+        if (!b) return null;
+        b.setAttribute('data-e2e', 'pick');
+        return '#dip ul.choices .choice[data-e2e="pick"]';
+      })()`);
+      if (!sel) return false;
+      await p.click(sel);
+      return true;
+    },
+    /** The HIGH SCORE row's score beside RESET (null while hidden), and its value button's text. */
+    highRow: () => p.eval(`(() => {
+      const r = document.querySelector('#dip .row:has(.ask[aria-controls="help-resetHigh"])');
+      if (!r) return null;
+      const s = r.querySelector('.score');
+      return { score: s && !s.hidden ? s.textContent : null, value: r.querySelector('.val').textContent };
+    })()`),
     /** What PAUSED changes in the running machine's picture (dev builds): the box around every pixel that differs from
      *  the same frame drawn unpaused, and the colours inside that box. The pictures are drawn on a coloured ground,
      *  so a pixel left transparent shows as a colour of its own. */
@@ -272,8 +318,13 @@ export const MAPPY_SECTIONS = {
     o = await h.check('pacnpal-added', { idb: true }, { shot: true });
     h.expect(/^LOADED PAC & PAL! TAP TO PLAY/.test(o.dom.picker.status?.text || '') && o.dom.picker.picks.pacnpal.tag === 'READY', `+ pacnpal.zip: ${o.dom.picker.status?.text}`);
     await p.click('#manageBtn');
-    o = await h.check('manage-both', {}, { shot: true });
+    o = await h.check('manage-both', { clear: await h.clearAllLook() }, { shot: true });
     h.expect(/SUPER PAC-MAN READY \(9\/9\) NAMCO AND MIDWAY VERSIONS REMOVE/.test(o.dom.roms) && /PAC & PAL READY \(10\/10\) REMOVE/.test(o.dom.roms), 'MANAGE ROMS: SUPER PAC-MAN READY (9/9) with both versions named, PAC & PAL READY (10/10)');
+    {
+      const c = o.extra.clear;
+      h.expect(c && c.color === c.removeColor && c.border === c.removeBorder && c.width === c.importWidth && c.height >= 48,
+        `CLEAR ALL ROMS looks like REMOVE, as wide and tall as IMPORT ROM (${JSON.stringify(c)})`);
+    }
     // REMOVE Super Pac-Man (both versions' chips) keeps Pac & Pal
     await p.click('#roms .rom-card:nth-of-type(4) .danger');
     o = await h.check('remove-super-armed');
@@ -289,6 +340,9 @@ export const MAPPY_SECTIONS = {
     // CLEAR ALL, then both zips in one go
     await p.click('#manageBtn');
     await p.click('#roms .act.danger');
+    o = await h.check('clear-all-armed', { clear: await h.clearAllLook() });
+    h.expect(o.extra.clear?.text === 'CLEAR ALL?' && o.extra.clear.background === 'rgb(255, 0, 0)' &&
+      o.extra.clear.border === 'rgb(255, 0, 0)', `CLEAR ALL? is armed in a red fill with a red border (${JSON.stringify(o.extra.clear)})`);
     await p.click('#roms .act.danger');
     await p.waitFor(`!/CLEAR ALL[?]|REMOVING[.]/.test(document.getElementById('roms').innerText)`, 5000, 'CLEAR ALL');
     await p.click('#roms .done');
@@ -440,6 +494,10 @@ export const MAPPY_SECTIONS = {
     await h.resetPause('skip', 'skip');
     o = await h.check('title-back', { back: await h.back() });
     h.expect(o.extra.back === true && o.dom.picker, 'Back on the title goes to the picker');
+    // the picker covers the title's bar from a finger, not from a keyboard or a screen reader: SET does nothing there
+    await p.eval(`document.getElementById('setBtn').click()`);
+    o = await h.check('set-under-picker');
+    h.expect(o.dom.settings === null && o.dom.picker, 'SET under the picker does nothing, like the other bar buttons');
     await h.pick('superpac');
     await p.pump(30);
     await p.eval('document.activeElement && document.activeElement.blur()');
@@ -459,7 +517,41 @@ export const MAPPY_SECTIONS = {
     h.expect(/DEMO SOUNDS \*\|RACK TEST\|/.test(rows) && !/VERSION|SPEEDUP|GHOST NAMES/.test(rows), 'DEMO SOUNDS and RACK TEST; no VERSION with one version imported; no Pac-Man board rows');
     h.expect(/^SUPER PAC-MAN: COINAGE \*,LIVES \*,BONUS LIFE \*,DIFFICULTY \* \/ ALL GAMES: 2P ORIENTATION \*,/.test(o.extra.blocks),
       `its own switches under SUPER PAC-MAN, then ALL GAMES: ${o.extra.blocks}`);
+    h.expect((await h.restartShown()) === false, 'nothing changed since the power-on: no RESTART TO APPLY');
+    // DIFFICULTY is picked from a list: a tap on the value opens it under the row, its 16 ranks in two groups, the
+    // one in use marked; a pick takes the value and closes the list; Back closes an open list before SETTINGS
+    await h.clickSettingKey('spRank');
+    o = await h.check('rank-list', { list: await h.choiceList('spRank') }, { shot: true });
+    const list = o.extra.list;
+    h.expect(list?.choices === 16 && list.groups.join() === 'SET RANKS,AUTO RANKS' && list.on.join() === 'RANK 0 NORMAL' &&
+      list.expanded === 'true', `DIFFICULTY opens its list: 16 ranks in two groups, RANK 0 NORMAL marked (${JSON.stringify(list)})`);
+    if (list) {
+      await h.pickChoice('RANK 8 DEFAULT');
+      o = await h.check('rank-picked', {
+        v: await h.settingValue('DIFFICULTY'), list: await h.choiceList('spRank'), restart: await h.restartShown(),
+      });
+      h.expect(o.extra.v === 'RANK 8 DEFAULT' && o.extra.list === null && JSON.parse(o.ls['pellet80.settings']).spRank === 8,
+        `a pick takes RANK 8 DEFAULT, stores it and closes the list (${o.extra.v}, ${JSON.stringify(o.extra.list)})`);
+      h.expect(o.extra.restart === true, `the changed rank waits for a reset: RESTART TO APPLY shows (${o.extra.restart})`);
+      await h.clickSettingKey('spRank');
+      o = await h.check('rank-reopened', { list: await h.choiceList('spRank') });
+      h.expect(o.extra.list?.on.join() === 'RANK 8 DEFAULT', `the list opens again with RANK 8 DEFAULT marked (${JSON.stringify(o.extra.list)})`);
+      await p.key('Escape');
+      await p.pump(1);
+      o = await h.check('rank-back', { list: await h.choiceList('spRank') });
+      h.expect(o.extra.list === null && o.dom.settings !== null, `Back (Escape) closes the list, and SETTINGS stays open (${JSON.stringify(o.extra.list)})`);
+      // back to RANK 0, which the board took in at its power-on: nothing waits any more
+      await h.clickSettingKey('spRank');
+      await h.pickChoice('RANK 0 NORMAL');
+      o = await h.check('rank-restored', { v: await h.settingValue('DIFFICULTY'), restart: await h.restartShown() });
+      h.expect(o.extra.v === 'RANK 0 NORMAL' && o.extra.restart === false,
+        `RANK 0 NORMAL again: nothing waits, no RESTART TO APPLY (${o.extra.v}, ${o.extra.restart})`);
+    }
     await h.settingsDone();
+    // P and M act only where PAUSE and SOUND would: P on the title does nothing
+    await h.keyPress('p');
+    o = await h.check('key-p-title');
+    h.expect(barOf(o) === 'attract' && shown(o, 'p1Btn'), `P on the title changes nothing (${barOf(o)})`);
 
     // COIN four ways
     await h.touchButton('#coinBtn');
@@ -488,12 +580,26 @@ export const MAPPY_SECTIONS = {
       ['key-s', () => p.key('s'), 2],
       ['pad-left', () => h.padPress(PAD.LEFT, 6), 1],
       ['pad-stick-up', async () => { await p.eval('__e2e.setPad({}, [0, -0.9])'); await p.pump(6); await p.eval('__e2e.setPad({}, [0, 0])'); }, 0],
+      ['key-caps-D', () => p.key('D'), 3],   // Caps Lock: the letter keys come in upper case
     ]) {
       await act();
       await p.pump(6);
       o = await h.check(`steer-${how}`);
       if (o.machine) h.expect(o.machine.dir === want, `${how} steers (${o.machine.dir})`);
     }
+    // P pauses and resumes, M mutes and unmutes, in either case, as PAUSE and SOUND do
+    await h.keyPress('p');
+    o = await h.check('key-p-pause');
+    h.expect(barOf(o) === 'paused' && o.dom.bar.pauseBtn.text === 'RESUME', `P pauses (${barOf(o)})`);
+    await h.keyPress('P');
+    o = await h.check('key-p-resume');
+    h.expect(barOf(o) === 'play', `P resumes (${barOf(o)})`);
+    await h.keyPress('M');
+    o = await h.check('key-m-mute');
+    h.expect(o.dom.bar.muteBtn.text === 'MUTED' && o.ls['pellet80.muted'] === '1', `M mutes (${o.dom.bar.muteBtn.text})`);
+    await h.keyPress('m');
+    o = await h.check('key-m-unmute');
+    h.expect(o.dom.bar.muteBtn.text === 'SOUND' && o.ls['pellet80.muted'] === '0', `M unmutes (${o.dom.bar.muteBtn.text})`);
 
     // the game button: touch (lit while held), key X, gamepad A
     let [held, released] = await h.holdFire('fire-touch');
@@ -708,6 +814,14 @@ export const MAPPY_SECTIONS = {
 
     // SAVE HIGH SCORE across a reload, then the HIGH SCORE row's reset
     await p.reload();
+    // the picker shows the kept high score on the game's button; none while nothing is stored
+    o = await h.check('picker-high');
+    {
+      const kept = Number(o.ls[HIGH('superpac')] || 0);
+      h.expect((o.dom.picker.picks.superpac.high ?? null) === (kept > 0 ? `HIGH SCORE ${kept}` : null),
+        `the picker shows the kept high score (${kept}: ${o.dom.picker.picks.superpac.high})`);
+      h.expect(o.dom.picker.picks.pacnpal.high === undefined, `none for a game with nothing kept (${o.dom.picker.picks.pacnpal.high})`);
+    }
     await h.pickSkip('superpac');
     o = await h.check('high-after-reload', {}, { shot: true });
     if (o.machine) h.expect(o.machine.high === Number(o.ls[HIGH('superpac')]) && o.machine.high >= 30000, `the kept high score is back after power-on (${o.machine.high})`);
@@ -717,6 +831,10 @@ export const MAPPY_SECTIONS = {
     const storedRaw = o.ls[HIGH('superpac')], stored = Number(storedRaw);
     const offered = await h.settingValue('HIGH SCORE');
     h.expect(offered === (stored > 30000 ? 'RESET' : '30000'), `RESET is offered only for a score above the board's own (${stored}: ${offered})`);
+    // beside RESET the row shows the score it would clear; with nothing to clear the value button shows the board's own
+    const highRow = await h.highRow();
+    h.expect(highRow?.score === (stored > 30000 ? String(stored) : null),
+      `the HIGH SCORE row shows the score beside RESET (${stored}: ${JSON.stringify(highRow)})`);
     await h.clickSetting('HIGH SCORE');
     await h.clickSetting('HIGH SCORE');
     o = await h.check('high-reset', { v: await h.settingValue('HIGH SCORE') });
@@ -1126,10 +1244,11 @@ export const MAPPY_SECTIONS = {
       h.expect(o.extra.misfits.length === 0, `${game}: every heading fits the screen, no game name broken (${o.extra.misfits})`);
       h.expect(o.extra.colours.length > 0 && o.extra.colours.every((c) => !c.includes('not its')),
         `${game}: each game name in a heading has its picker colour (${o.extra.colours})`);
-      h.expect(/\* Takes effect when the game restarts: after QUIT, or the next time you pick it/.test(o.dom.settings),
+      h.expect(/\* Takes effect when the game restarts: after QUIT, or at once with RESTART TO APPLY, which shows here when you change one\./.test(o.dom.settings),
         `${game}: the * note under the rows`);
-      h.expect(o.dom.settings.includes('(VERSION only then)') === /\bVERSION \*/.test(o.dom.settings),
+      h.expect(o.dom.settings.includes('After QUIT the game keeps its VERSION.') === /\bVERSION \*/.test(o.dom.settings),
         `${game}: the note names VERSION when its row shows, and only then`);
+      h.expect((await h.restartShown()) === false, `${game}: nothing changed since the power-on, so no RESTART TO APPLY`);
       await h.settingsDone();
       await p.click('#gameBtn');
       await p.pump(5);
@@ -1164,7 +1283,77 @@ export const MAPPY_SECTIONS = {
     const highNow = await h.settingValue('HIGH SCORE');
     h.expect(!(HIGH('pacnpal') in on.ls) && highNow === '30000',
       `the board's own 30,000 is not stored: the row shows it, with nothing to reset (${on.ls[HIGH('pacnpal')]}, ${highNow})`);
+
+    // RESTART TO APPLY: shown under the * note while a changed * setting waits for a reset, never over a paused game.
+    // QUIT takes the switches in too. A restart closes SETTINGS and powers the game on again to its title, hidden as
+    // QUIT's is, out of test mode, with the switches as they stand
+    await h.setSetting('LIVES', '5');
+    await h.setSetting('TEST BUTTONS', 'ON');   // read live: it never waits
+    let r = await h.check('restart-offered', { shown: await h.restartShown() }, { shot: true });
+    h.expect(r.extra.shown === true, `LIVES changed: RESTART TO APPLY shows (${r.extra.shown})`);
+    if (r.extra.shown === null) return;   // a build without it (a baseline): nothing more to walk here
     await h.settingsDone();
+    await h.startGame(1, 200);   // without the restart: a game on the 3 lives the board took in at its power-on
+    r = await h.check('restart-game-before');
+    const lives3 = r.machine ? r.machine.lives : null;
+    await p.click('#pauseBtn');
+    await h.openSettings();
+    r = await h.check('restart-paused', { shown: await h.restartShown() });
+    h.expect(r.extra.shown === false, `over a paused game it is not offered, though LIVES still waits (${r.extra.shown})`);
+    await h.settingsDone();
+    await h.pauseQuitTwice();
+    await h.untilBar('attract', 200);
+    await h.openSettings();
+    r = await h.check('restart-after-quit', { shown: await h.restartShown() });
+    h.expect(r.extra.shown === false, `QUIT's power-on took LIVES in: nothing waits (${r.extra.shown})`);
+    // from the title: back to 3 lives, and the restart
+    await h.setSetting('LIVES', '3');
+    if (dev) await p.eval('window.__e2eOldMachine = window.machine');
+    await p.click('#dip .restart');
+    await p.pump(1);
+    r = await h.check('restart-title', { fresh: dev ? await p.eval('window.machine !== window.__e2eOldMachine') : null });
+    h.expect(r.dom.settings === null && barOf(r) === 'boot', `RESTART TO APPLY closes SETTINGS and powers the game on, hidden (${barOf(r)})`);
+    if (dev) h.expect(r.extra.fresh === true, 'a new board, as a pick makes');
+    let n = await h.untilBar('attract', 200);
+    await h.openSettings();
+    r = await h.check('restart-title-done', { ticks: n, shown: await h.restartShown() });
+    h.expect(n >= 0 && r.extra.shown === false, `the title ${n} ticks later, and nothing waits (${r.extra.shown})`);
+    await h.settingsDone();
+    // from test mode: the TEST switch goes off with the restart, and its session ends
+    await h.touchButton('#testBtn');
+    await p.pump(1000);
+    await h.openSettings();
+    await h.setSetting('LIVES', '5');
+    r = await h.check('restart-test-offered', { shown: await h.restartShown() });
+    h.expect(barOf(r) === 'test' && r.extra.shown === true, `in test mode a change offers it too (${barOf(r)}, ${r.extra.shown})`);
+    await p.click('#dip .restart');
+    await p.pump(1);
+    r = await h.check('restart-from-test');
+    h.expect(r.dom.settings === null && barOf(r) === 'boot' && r.dom.bar.testBtn.pressed === 'false',
+      `out of test mode: the TEST switch off, the power-on bar (${barOf(r)}, TEST pressed ${r.dom.bar.testBtn.pressed})`);
+    n = await h.untilBar('attract', 200);
+    r = await h.check('restart-from-test-title', { ticks: n }, { shot: true });
+    h.expect(n >= 0 && barOf(r) === 'attract' && shown(r, 'testBtn') && r.dom.bar.testBtn.pressed === 'false',
+      `the title, TEST shown and off (${barOf(r)}, ${r.dom.bar.testBtn.pressed})`);
+    // the game now plays with the 5 lives the restart took in
+    await h.startGame(1, 200);
+    r = await h.check('restart-game-after');
+    if (dev) h.expect(lives3 !== null && r.machine.lives === lives3 + 2, `5 lives after the restart (${lives3} then ${r.machine.lives})`);
+
+    // the Pac-Man board: a restart runs its program's start-up hidden in one go, straight to the title
+    await h.pauseQuitTwice();
+    await h.untilBar('attract', 200);
+    await p.click('#gameBtn');
+    await p.pump(5);
+    await h.pickSkip('pacman');
+    await h.openSettings();
+    await h.setSetting('COINAGE', 'FREE PLAY');
+    await p.click('#dip .restart');
+    await p.pump(2);
+    r = await h.check('restart-pacman', {}, { shot: true });
+    h.expect(r.dom.settings === null && barOf(r) === 'attract' && !shown(r, 'coinBtn') && !r.dom.bar.p1Btn.disabled,
+      `Pac-Man: back on the title at once, in FREE PLAY (${barOf(r)})`);
+    if (dev) h.expect(r.machine.credits === -1, `Pac-Man: free play credits (${r.machine.credits})`);
   },
 };
 

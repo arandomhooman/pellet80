@@ -112,16 +112,21 @@ export class LiveSound {
     this.streamNode?.port.postMessage({ type: 'n15xx', waves });
   }
 
+  /** Told when the worklet cannot be loaded and the board stays silent; kept for the retry from unlock(). */
+  private onFail: (() => void) | undefined;
+
   /** Load the dedicated synth AudioWorklet once, set up for the board set up last (src/wsg-worklet.ts:
-   *  SynthOptions). */
-  openStream(workletUrl: string) {
+   *  SynthOptions). `onFail` is called when it cannot be loaded, so the app can tell the player. */
+  openStream(workletUrl: string, onFail = this.onFail) {
     this.workletUrl = workletUrl;
+    this.onFail = onFail;
     this.streamWanted = true;
     if (this.streamNode || this.streamOpening || !this.ctx || !this.gain) return;
     const c = this.ctx;
     if (!c.audioWorklet) {
       this.streamWanted = false;
       console.warn('AudioWorklet unavailable (requires a secure context); the emulated board is silent');
+      onFail?.();
       return;
     }
     this.streamOpening = true;
@@ -137,6 +142,7 @@ export class LiveSound {
     }).catch((e) => {
       this.streamWanted = false;
       console.warn('WSG synth AudioWorklet failed to load; the emulated board is silent', e);
+      onFail?.();
     }).finally(() => { this.streamOpening = false; });
   }
 

@@ -4,6 +4,7 @@
 import { HIDDEN_FRAMES } from '../hidden.ts';
 import { resumeHigh } from '../highscore.ts';
 import type { Machine } from '../machine.ts';
+import { latch } from '../settings.ts';
 import { barMode } from '../ui.ts';
 import { showToast, syncUi } from './bar.ts';
 import { ensureLoop, restartClock } from './clock.ts';
@@ -81,6 +82,8 @@ export function toggleMute() {
  *  runs with the switch on (src/app/frame.ts: stepBoard), not here: a switch flipped on and off again before any
  *  frame was never seen by the program, which then does not reset, so nothing would end the session. */
 export function setServiceSwitch(on: boolean) {
+  // turned off after the program has seen it on: the program resets, and takes the switches in again
+  if (!on && session.serviceSwitch && session.testSession) resetBegins();
   session.serviceSwitch = on;
   if (on) {
     saveHigh();
@@ -97,6 +100,29 @@ export function setServiceSwitch(on: boolean) {
 /** A hidden run of this machine (QUIT's power-on, a skipped self-test) is spread over display frames: its frames
  *  are too costly to run all at once (Machine.hiddenBatch). */
 const spreadsHidden = (m: Machine): boolean => m.hiddenBatch < HIDDEN_FRAMES;
+
+/** A reset of the board begins: note the switches as they stand, which its program takes in during its start-up
+ *  (onBoot keeps them as the latched ones). */
+function resetBegins() {
+  session.nextLatch = latch(settings);
+}
+
+/** Power board `m` on: its program resets and takes the switches in. `selfTest`: the program's own power-on
+ *  self-test shows, which a tap may skip (a game picked). Otherwise it runs hidden to the title screen (QUIT, RESTART
+ *  TO APPLY): at once, or on a board whose self-test is long, over the next display frames, the screen black meanwhile
+ *  (src/app/frame.ts: stepHidden). */
+export function powerOn(m: Machine, selfTest: boolean) {
+  resetBegins();
+  if (selfTest) {
+    m.powerOn(false);
+  } else if (spreadsHidden(m)) {
+    m.powerOn(false);
+    session.hiddenLeft = HIDDEN_FRAMES;
+  } else {
+    m.powerOn(true);
+  }
+  onBoot();
+}
 
 /** QUIT (paused only): the first tap arms it (QUIT? for 3 s) and saves the game (RESUME LEVEL); the second powers
  *  the board on again, without the self-test, to its title screen. On a board whose self-test is long, the screen is
@@ -122,13 +148,7 @@ export function pressQuit() {
   sound.resume();
   session.paused = false;
   showToast(null);
-  if (spreadsHidden(m)) {
-    m.powerOn(false);
-    session.hiddenLeft = HIDDEN_FRAMES;
-  } else {
-    m.powerOn(true);
-    onBoot();
-  }
+  powerOn(m, false);
   session.dirty = true;
   syncUi();
   ensureLoop();
@@ -216,11 +236,14 @@ export function pressRack() {
 
 // ---- booting
 /** The first attract frame after a reset: the machine's status is valid from here; put the kept high score
- *  back. */
+ *  back. The switches the program took in are the ones noted when the reset began; a reset the app did not start
+ *  (the watchdog's, after the program crashed) has them noted here. */
 export function onBoot() {
   const m = session.machine;
   if (!m || !m.justBooted) return;
   m.justBooted = false;
+  session.latched = session.nextLatch ?? latch(settings);
+  session.nextLatch = null;
   session.testSession = false;
   if (settings.saveHigh) m.injectHigh(storedHigh(m.kind));
   syncUi();

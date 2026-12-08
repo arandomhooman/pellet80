@@ -4,14 +4,15 @@
 // Run via `npm test`.
 import {
   CHOICES, DEFAULT_SETTINGS, IN_GAME, LATCHED, LIVE, OPTIONS, ROWS, SECTIONS, NOTE, NOTE_IN_GAME, NOTE_VERSION,
-  isLatched, latch,
+  highScoreText, isLatched, latch,
   lockedInGame, needsReset, pendingKeys, nextValue,
   noteShown, noteText, parseSettings, defaultPadForViewport, rowShown, screenBlocks, valueLabel, type Settings,
 } from '../src/settings.ts';
 import { ALL_GAMES, GAME_NAMES, type GameKind } from '../src/machine.ts';
 import { barButtons, barMode, backAction, keepScreenOn, testVisible, Confirm, type UiState } from '../src/ui.ts';
-import { mergeHigh, parseHigh, resumeHigh } from '../src/highscore.ts';
+import { SCORE_MAX, mergeHigh, parseHigh, resumeHigh } from '../src/highscore.ts';
 import { readGamepad } from '../src/input.ts';
+import { LiveSound, type LiveAudioCtx } from '../src/stream-audio.ts';
 
 let fails = 0;
 const check = (ok: boolean, msg: string) => { if (!ok) { fails++; console.error('FAIL', msg); } };
@@ -45,8 +46,12 @@ declare const process: { exit(c: number): void };
   'SPEEDUP under each Pac-Man board game\'s own name, with its stored key');
   check(ROWS.every((r) => r.help.length > 20 && r.help.endsWith('.')), 'every row has a help text');
   check(ROWS.every((r) => !/\bkey(board)?\b/i.test(r.help)), 'no keyboard keys in the help');
-  check(NOTE === '* Takes effect when the game restarts: after QUIT, or the next time you pick it.', 'the note');
-  check(NOTE_VERSION === NOTE.replace(/\.$/, ' (VERSION only then).'), 'the note beside VERSION says it waits for a pick');
+  check(NOTE === '* Takes effect when the game restarts: after QUIT, or at once with RESTART TO APPLY, which shows ' +
+    'here when you change one.', 'the note names QUIT and RESTART TO APPLY');
+  check(NOTE_VERSION === `${NOTE} After QUIT the game keeps its VERSION.`,
+    'the note beside VERSION says QUIT does not change it');
+  check(/takes effect when you tap RESTART TO APPLY, or the next time you pick the game\.$/
+    .test(ROWS.find((r) => r.key === 'spVersion')!.help), 'VERSION help: RESTART TO APPLY or a pick');
   {
     const sp = (versions: boolean) => ({ kind: 'superpac' as const, features: { testMode: true, button: true, versions } });
     check(noteText(sp(true)) === NOTE_VERSION && noteText(sp(false)) === NOTE && noteText(null) === NOTE,
@@ -59,9 +64,12 @@ declare const process: { exit(c: number): void };
     '2P ORIENTATION help, with the real degree sign',
   );
   check(help('hard').startsWith('HARD makes each level play like a later one.'), 'DIFFICULTY help says "a later one"');
+  // what both boards' service screens show: the Pac-Man board's MEMORY OK and its switches; the Super Pac-Man
+  // board's RAM OK and ROM OK, its switches, and SOUND nn, which a press steps (test/lockstep/machine.ts)
   check(
     help('showTest') === 'ON shows a TEST button on the start screen and when paused. It opens the board\'s service ' +
-      'screen with a memory check, a switch readout, and input and sound tests. Press it again to leave.',
+      'screen, which checks the memory and shows how the switches are set. On Super Pac-Man and Pac & Pal it also ' +
+      'has a sound test. Press TEST again to leave.',
     'TEST BUTTONS help',
   );
   check(
@@ -103,6 +111,13 @@ function rowFits(k: keyof Settings, value: string, w: number): boolean {
 {
   check(rowFits('spCoinage', '2 COINS 3 CREDITS', 320) && !rowFits('spCoinage', '2 COINS 3 CREDITS AND MORE', 320),
     'the row fit rule takes 17 characters on COINAGE and refuses a far longer value');
+  // the HIGH SCORE row adds the score (one em a digit, 8 px gap) before its RESET? button
+  for (const w of [320, 360]) {
+    const em = Math.min(10, 0.025 * w), digits = Math.max(...ALL_GAMES.map((k) => String(SCORE_MAX[k]).length));
+    const button = Math.max('RESET?'.length * em + 20, Math.min(140, 0.34 * w));
+    check('SCORE'.length * em + 8 + 40 + 8 + digits * em + 8 + button <= w - 32,
+      `the HIGH SCORE row fits its ${digits}-digit score beside RESET? on a ${w} px wide screen`);
+  }
   check(valueLabel('cocktail', false) === 'NORMAL' && valueLabel('cocktail', true) === 'FLIPPED',
     '2P ORIENTATION values');
   check(
@@ -182,6 +197,17 @@ function rowFits(k: keyof Settings, value: string, w: number): boolean {
     'Super Pac-Man DIFFICULTY help: the easiest, the hardest, NORMAL, DEFAULT and the AUTO ranks');
     check(/four ranks, RANK A to RANK D/.test(pp) && /RANK A is the factory setting/.test(pp) &&
       /A is the easiest rank and D the hardest/.test(pp), 'Pac & Pal DIFFICULTY help: four ranks, the factory one, the order');
+  }
+  // the picker's high score line fits a game's button on a 320 px wide screen with the highest score each board
+  // keeps: the button is min(320px, 100%) in 16 px padding each side, less 3 px border and 14 px padding each side;
+  // the text is Press Start 2P at min(8.5px, 2.2vw) with 0.4 px letter spacing (src/style.css, #picker)
+  {
+    const room = 320 - 2 * 16 - 2 * 3 - 2 * 14, ch = Math.min(8.5, 0.022 * 320) + 0.4;
+    for (const kind of ALL_GAMES) {
+      const text = highScoreText(SCORE_MAX[kind]);
+      check(text.length * ch <= room, `${kind}: the picker's ${text} fits on one line at 320 px`);
+    }
+    check(highScoreText(12340) === 'HIGH SCORE 12340', 'the picker names the high score as the games do');
   }
   check(nextValue('volume', 100) === 75 && nextValue('volume', 25) === 100, 'VOLUME steps down from 100% and wraps');
   check(OPTIONS.crt.map((v) => valueLabel('crt', v)).join() === 'OFF,SCANLINES,CRT' &&
@@ -439,6 +465,36 @@ const test = S({ svc: true, testSession: true, serviceSwitch: true });
   check(readGamepad(mk([14], [0.9, 0])).dir === 1, 'D-pad takes priority over analog stick');
   const b = readGamepad(mk([0, 1, 8, 9]));
   check(b.a && b.b && b.select && b.start && !b.x && !b.y, 'gamepad face & start/select buttons');
+}
+
+// ---- the sound driver tells the app when its AudioWorklet cannot load (src/app/bar.ts: soundFailed shows a toast)
+{
+  const fakeCtx = (audioWorklet?: { addModule: (url: string) => Promise<void> }) => ({
+    sampleRate: 48000, state: 'suspended', destination: {}, audioWorklet,
+    resume: () => Promise.resolve(), suspend: () => Promise.resolve(),
+    createGain: () => ({ gain: { value: 0 }, connect() {} }),
+  }) as unknown as LiveAudioCtx;
+  const warn = console.warn;
+  console.warn = () => {};   // the driver's own warnings, expected here
+  let calls = 0;
+  const none = new LiveSound();
+  none.init(fakeCtx());
+  none.openStream('worklet.js', () => { calls++; });
+  check(calls === 1, `no AudioWorklet: the callback is called at once (${calls})`);
+  // a context made later (unlock) retries the open with the callback given before
+  calls = 0;
+  const late = new LiveSound();
+  late.openStream('worklet.js', () => { calls++; });
+  late.init(fakeCtx());
+  late.unlock();
+  check(calls === 1, `no AudioWorklet, found on the retry from unlock: the callback still comes (${calls})`);
+  const failing = new LiveSound();
+  failing.init(fakeCtx({ addModule: () => Promise.reject(new Error('blocked')) }));
+  let failed = false;
+  failing.openStream('worklet.js', () => { failed = true; });
+  await new Promise((r) => setTimeout(r, 0));
+  console.warn = warn;
+  check(failed, 'a worklet that fails to load: the callback is called');
 }
 
 // ---- tablet default pad alignment

@@ -141,10 +141,11 @@ export const BONUS_LABELS = {
 /** The games on the Pac-Man board: one set of DIP and cabinet switches serves all three. */
 export const PAC_BOARD_GAMES: readonly GameKind[] = ['pacman', 'mspac', 'pacplus'];
 /** For each switch some game's program takes in only at a reset, the games that do (the SETTINGS screen marks the
- *  row * for them): a change reaches such a game at its next reset (the app's next launch, or a TEST / QUIT reset).
- *  src/board/machine.ts and src/mappy/machine.ts say when each board's program reads its own. The cabinet switch is
- *  read at reset by every game but Pac & Pal, which reads it every frame. VERSION picks the program when the game is
- *  picked. The other settings are read live, or are app options. */
+ *  row * for them): a change reaches such a game at its next reset (the app's next launch, a TEST or QUIT reset, or
+ *  RESTART TO APPLY). src/board/machine.ts and src/mappy/machine.ts say when each board's program reads its own. The
+ *  cabinet switch is read at reset by every game but Pac & Pal, which reads it every frame. VERSION picks the program
+ *  when the game is picked or restarted with RESTART TO APPLY. The other settings are read live, or are app
+ *  options. */
 export const READ_AT_RESET: { readonly [K in keyof Settings]?: readonly GameKind[] } = {
   coinage: PAC_BOARD_GAMES, lives: PAC_BOARD_GAMES, bonus: PAC_BOARD_GAMES, hard: PAC_BOARD_GAMES,
   altNames: PAC_BOARD_GAMES,
@@ -250,7 +251,7 @@ export const ROWS: readonly Row[] = [
   {
     key: 'spVersion', label: 'VERSION', section: 'game', games: ['superpac'], needs: 'versions',
     help: 'NAMCO runs superpac.zip, the original. MIDWAY runs superpacm.zip, the American release with the Bally ' +
-      'Midway title screen. It takes effect the next time you pick the game.',
+      'Midway title screen. It takes effect when you tap RESTART TO APPLY, or the next time you pick the game.',
   },
   {
     key: 'spCoinage', label: 'COINAGE', section: 'game', games: ['superpac'],
@@ -325,8 +326,9 @@ export const ROWS: readonly Row[] = [
   },
   {
     key: 'showTest', label: 'TEST BUTTONS', section: 'advanced', needs: 'testMode',
-    help: 'ON shows a TEST button on the start screen and when paused. It opens the board\'s service screen with ' +
-      'a memory check, a switch readout, and input and sound tests. Press it again to leave.',
+    help: 'ON shows a TEST button on the start screen and when paused. It opens the board\'s service screen, which ' +
+      'checks the memory and shows how the switches are set. On Super Pac-Man and Pac & Pal it also has a sound ' +
+      'test. Press TEST again to leave.',
   },
   {
     key: 'crt', label: 'SCREEN EFFECT', section: 'advanced',
@@ -369,15 +371,21 @@ export const ROWS: readonly Row[] = [
 /** A row shows while a machine runs that reads its setting: one of the row's games, with the feature it needs. */
 export const rowShown = (r: Row, m: Pick<Machine, 'kind' | 'features'> | null): boolean =>
   (!r.games || (!!m && r.games.includes(m.kind))) && (!r.needs || (!!m && m.features[r.needs]));
-/** The note under the rows (the * marks the latched switches): what a restart of the game is. QUIT powers the same
- *  program on again, so VERSION, which picks the program, waits for the game to be picked; with its row on the screen
- *  the note says so. */
-export const NOTE = '* Takes effect when the game restarts: after QUIT, or the next time you pick it.';
-export const NOTE_VERSION =
-  '* Takes effect when the game restarts: after QUIT, or the next time you pick it (VERSION only then).';
+/** The note under the rows (the * marks the latched switches): what a restart of the game is. RESTART TO APPLY,
+ *  under the note, shows while a changed one waits (src/app/settings-screen.ts). QUIT powers the same program on
+ *  again, so VERSION, which picks the program, waits for RESTART TO APPLY or a pick of the game; with its row on the
+ *  screen the note says so. */
+export const NOTE =
+  '* Takes effect when the game restarts: after QUIT, or at once with RESTART TO APPLY, which shows here when you ' +
+  'change one.';
+export const NOTE_VERSION = `${NOTE} After QUIT the game keeps its VERSION.`;
 /** The note under the rows while machine `m` runs. */
 export const noteText = (m: Pick<Machine, 'kind' | 'features'> | null): string =>
   screenBlocks(m).some((b) => b.rows.some((r) => r.key === 'spVersion')) ? NOTE_VERSION : NOTE;
+
+/** The line on a game's button in the game picker with the high score kept for it (SAVE HIGH SCORE), written as the
+ *  games write theirs. */
+export const highScoreText = (score: number): string => `HIGH SCORE ${score}`;
 
 /** A block as the SETTINGS screen shows it: its heading and its rows. */
 export interface Block { id: Section; heading: Heading; rows: readonly Row[] }

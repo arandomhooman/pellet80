@@ -271,7 +271,10 @@
     const picks = {};
     for (const b of document.querySelectorAll('#picker button[data-game]')) {
       const tag = b.querySelector('.pick-tag');
-      picks[b.dataset.game] = { hidden: b.hidden, cls: b.className, tag: tag && !tag.hidden ? tag.textContent : null, tagCls: tag ? tag.className : null };
+      // the kept high score's line, only while it shows (builds without it record the same as before)
+      const high = b.querySelector('.pick-high');
+      picks[b.dataset.game] = { hidden: b.hidden, cls: b.className, tag: tag && !tag.hidden ? tag.textContent : null, tagCls: tag ? tag.className : null,
+        ...(high && !high.hidden ? { high: high.textContent } : {}) };
     }
     const dpad = $('.dpad');
     const status = $('#byoStatus');

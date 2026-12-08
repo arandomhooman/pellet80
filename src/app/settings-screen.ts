@@ -2,8 +2,8 @@
 // texts are data in src/settings.ts; this builds them, and applies and saves each change at once. Over a paused game
 // only the app's own options can change (src/settings.ts: IN_GAME); the other rows show their values, locked.
 import {
-  isLatched, lockedInGame, markPadExplicit, nextValue, noteShown, noteText, saveSettings, screenBlocks, valueLabel,
-  CHOICES, NOTE_IN_GAME, type ChoiceGroup, type Heading, type Row, type Settings,
+  isLatched, lockedInGame, markPadExplicit, needsReset, nextValue, noteShown, noteText, saveSettings, screenBlocks,
+  valueLabel, CHOICES, NOTE_IN_GAME, type ChoiceGroup, type Heading, type Row, type Settings,
 } from '../settings.ts';
 import { barMode, Confirm } from '../ui.ts';
 import { BUZZ } from '../haptics.ts';
@@ -13,7 +13,7 @@ import { ensureLoop, restartClock } from './clock.ts';
 import { make, pickerEl, settingsEl } from './dom.ts';
 import { buzz } from './frame.ts';
 import { applyScalingSetting, updateGestureExclusion } from './layout.ts';
-import { gameClass, gameLabel } from './picker.ts';
+import { gameClass, gameLabel, restartGame } from './picker.ts';
 import { clearStoredHigh, dropSavedHigh, saveHigh, storedHigh } from './saves.ts';
 import { quitConfirm, session, settings, sound, startConfirm, uiState } from './state.ts';
 
@@ -145,9 +145,10 @@ function settingRow<K extends keyof Settings>(row: Row & { key: K }, kind: GameK
   return [line, help];
 }
 
-/** The HIGH SCORE row under SAVE HIGH SCORE, shown while it is ON: RESET, then RESET? within 3 s, clears `kind`'s
- *  stored and running high score. With SAVE HIGH SCORE OFF the stored one is not in use and not shown, so the row
- *  goes too (the running one goes at the next reset). */
+/** The HIGH SCORE row under SAVE HIGH SCORE, shown while it is ON: the game's high score, and RESET, then RESET?
+ *  within 3 s, which clears `kind`'s stored and running high score. With SAVE HIGH SCORE OFF the stored one is not in
+ *  use and not shown, so the row goes too (the running one goes at the next reset). Super Pac-Man's two versions
+ *  keep one high score (src/app/saves.ts), so the row shows the same one for both. */
 function highScoreResetRow(kind: GameKind) {
   const { line, help, ask, value } = buildRow(
     'HIGH SCORE',
@@ -157,6 +158,9 @@ function highScoreResetRow(kind: GameKind) {
       'Tap twice to confirm.',
     'val danger',
   );
+  // the score RESET would clear, beside it: the value button then reads RESET and no longer shows the score
+  const score = make('span', 'score');
+  value.before(score);
   const draw = () => {
     line.hidden = !settings.saveHigh;
     if (line.hidden) {
@@ -167,9 +171,10 @@ function highScoreResetRow(kind: GameKind) {
     const m = session.machine;
     // RESET puts back the high score a fresh boot shows, so it has something to do only for a stored or running
     // score above that one (the stored one may be that very score: it is kept as the board showed it). Otherwise the
-    // row shows that score, as the game does. The board knows it from its last boot, so in test mode too (SETTINGS
-    // opens on the start screens, in test mode and over a paused game, all after a boot); the running score counts
-    // only while booted. Over a paused game RESET is locked, like SAVE HIGH SCORE above it: the game holds the score.
+    // row shows that score on the value button, as the game does. The board knows it from its last boot, so in test
+    // mode too (SETTINGS opens on the start screens, in test mode and over a paused game, all after a boot); the
+    // running score counts only while booted. Over a paused game RESET is locked, like SAVE HIGH SCORE above it: the
+    // game holds the score.
     const fresh = m?.defaultHigh ?? 0;
     const best = Math.max(storedHigh(kind), m?.booted ? m.high : 0);
     const live = best > fresh;
@@ -178,6 +183,8 @@ function highScoreResetRow(kind: GameKind) {
     line.classList.toggle('locked', inGame);
     value.classList.toggle('confirm', armed && live);
     value.textContent = !live ? String(fresh) : armed ? 'RESET?' : 'RESET';
+    score.hidden = !live;
+    score.textContent = live ? String(best) : '';
   };
   value.addEventListener('click', () => {
     if (inGame) return;
@@ -200,6 +207,28 @@ function highScoreResetRow(kind: GameKind) {
   redraws.push(draw);
   draw();
   return [line, help];
+}
+
+/** RESTART TO APPLY is offered: a switch the running game takes in only at a reset differs from the one it took in
+ *  at its last reset. Never over a paused game, whose rows with the * are locked and which a restart would end. */
+function restartOffered(): boolean {
+  const m = session.machine;
+  return !!m && !inGame && !!session.latched && needsReset(session.latched, settings, m.kind);
+}
+
+/** The RESTART TO APPLY button under the note: shown while restartOffered, it closes the screen and powers the game
+ *  on again with the switches as they stand (src/app/picker.ts: restartGame). */
+function restartButton() {
+  const button = make('button', 'restart', 'RESTART TO APPLY');
+  const draw = () => { button.hidden = !restartOffered(); };
+  button.addEventListener('click', () => {
+    if (!restartOffered()) return;
+    closeSettings();
+    restartGame();
+  });
+  redraws.push(draw);
+  draw();
+  return button;
 }
 
 export function openSettings() {
@@ -227,6 +256,7 @@ export function openSettings() {
   done.addEventListener('click', closeSettings);
   if (noteShown(m)) settingsEl.append(make('p', 'note', noteText(m)));
   settingsEl.append(
+    restartButton(),
     make('p', 'build', 'made by @arandomhooman'),
     make('p', 'build', `BUILD ${__BUILD__.version} ${__BUILD__.hash} ${__BUILD__.date}`),
     done,

@@ -139,6 +139,18 @@ export async function removeGameRoms(kind: GameKind, pool: ChipPool): Promise<vo
   for (const id of drop) delete pool[id];
 }
 
+/** Remove the chips `ids` from `pool` and IndexedDB, in one transaction. The caller decides they are not needed:
+ *  Super Pac-Man's REMOVE MIDWAY drops the Midway version's own chips, which nothing else uses. */
+export async function removeChips(ids: readonly ChipId[], pool: ChipPool): Promise<void> {
+  if (typeof indexedDB !== 'undefined') {
+    await inStore('readwrite', 'Failed to remove ROMs', (store) => {
+      for (const id of ids) store.delete(id);
+      return () => undefined;
+    });
+  }
+  for (const id of ids) delete pool[id];
+}
+
 export async function clearAllRoms(pool: ChipPool): Promise<void> {
   if (typeof indexedDB !== 'undefined') {
     await inStore('readwrite', 'Failed to clear ROMs', (store) => {

@@ -220,6 +220,12 @@ body.land.nopad.hasfire #pad { display: grid; }
   overflow-wrap: anywhere;
 }
 #dip .done, #roms .done { margin-top: 16px; width: 100%; min-height: 48px; color: #ffff00; border-color: #ffff00; }
+/* the HIGH SCORE row: the score beside its RESET button */
+#dip .score { flex: none; }
+#dip .score[hidden] { display: none; }
+/* RESTART TO APPLY, under the * note while a changed * setting waits for a reset */
+#dip .restart { margin-top: 12px; width: 100%; min-height: 48px; color: #ffb8de; border-color: #ffb8de; }
+#dip .restart[hidden] { display: none; }
 #roms .rom-card { border: 2px solid #2121ff; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
 #roms .rom-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 #roms .rom-title { font-size: min(11px, 2.8vw); }
@@ -241,9 +247,10 @@ body.land.nopad.hasfire #pad { display: grid; }
 #roms .rom-ver { font-size: min(8px, 2.1vw); color: #dedeff; line-height: 1.7; margin: 4px 0 0; }
 #roms .rom-actions { display: flex; gap: 8px; margin-top: 10px; }
 #roms .rom-actions button { min-height: 42px; flex: 1; }
+/* a wide button (IMPORT, CLEAR ALL); .danger after it, so CLEAR ALL keeps the size and takes the red */
+#roms .act { border-color: #47b8ff; color: #47b8ff; width: 100%; min-height: 48px; margin-top: 8px; }
 #roms .danger { border-color: #ff0000; color: #ff6b6b; }
 #roms .danger.confirm { background: #ff0000; color: #000; }
-#roms .act { border-color: #47b8ff; color: #47b8ff; width: 100%; min-height: 48px; margin-top: 8px; }
 #roms .rom-status {
   margin: 0 0 12px; font-size: min(8.5px, 2.2vw); line-height: 1.7; text-align: center;
   padding: 10px 12px; border: 2px solid #47b8ff; border-radius: 8px; color: #47b8ff;
@@ -299,6 +306,9 @@ body.land.nopad.hasfire #pad { display: grid; }
 #picker .pick-tag.ok { color: #00ff00; }
 #picker .pick-tag.part { color: #ffb851; }
 #picker .pick-tag.saved { color: #ffff00; }
+/* the high score kept for the game (SAVE HIGH SCORE), on a line of its own under the tag */
+#picker .pick-high { font-size: min(8.5px, 2.2vw); letter-spacing: 0.4px; color: #dedeff; }
+#picker .pick-high[hidden] { display: none; }
 #byoTools { width: min(320px, 100%); display: flex; flex-direction: column; gap: 12px; flex-shrink: 0; }
 #byoTools .byo-row { display: flex; gap: 8px; align-items: stretch; }
 #byoTools button {

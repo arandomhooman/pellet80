@@ -135,9 +135,10 @@ export function setupInput(
   swipeThreshold: () => number = () => 14,
   onPadHold?: (d: Dir | -1) => void,
 ): () => void {
+  // W, A, S, D in both cases, so that Caps Lock or Shift does not stop the steering
   const keys: Record<string, Dir> = {
     ArrowUp: UP, ArrowLeft: LEFT, ArrowDown: DOWN, ArrowRight: RIGHT,
-    w: UP, a: LEFT, s: DOWN, d: RIGHT,
+    w: UP, a: LEFT, s: DOWN, d: RIGHT, W: UP, A: LEFT, S: DOWN, D: RIGHT,
   };
   const modalOpen = () => !!document.querySelector('#dip:not([hidden]), #roms:not([hidden]), #picker:not([hidden])');
   addEventListener('keydown', (e) => {

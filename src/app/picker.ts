@@ -6,12 +6,13 @@ import {
 } from '../board/romset.ts';
 import { createMachine } from '../games.ts';
 import { ALL_GAMES, GAME_NAMES, type GameKind } from '../machine.ts';
-import { forgetShownStatus, showToast, syncUi } from './bar.ts';
-import { onBoot } from './cabinet.ts';
+import { highScoreText } from '../settings.ts';
+import { forgetShownStatus, showToast, soundFailed, syncUi } from './bar.ts';
+import { powerOn } from './cabinet.ts';
 import { ensureLoop, restartClock } from './clock.ts';
 import { byoHelpBtn, byoHelpEl, manageBtn, pickerEl, romInput } from './dom.ts';
 import { applyButtonFeature, resize, updateGestureExclusion } from './layout.ts';
-import { forgetSavedGame, saveHigh, savedLevelFor } from './saves.ts';
+import { forgetSavedGame, saveHigh, savedLevelFor, storedHigh } from './saves.ts';
 import { chipPool, quitConfirm, releaseHeld, session, settings, sound, startConfirm } from './state.ts';
 import { store } from './storage.ts';
 
@@ -54,7 +55,9 @@ function partialBadge(kind: GameKind): string {
   return `INCOMPLETE (${need.length - missing.length}/${need.length})`;
 }
 
-/** Bring the picker's buttons in line with the imported chips: which games are ready, and their saved levels. */
+/** Bring the picker's buttons in line with the imported chips: which games are ready, their saved levels, and the
+ *  high scores kept for them. A high score shows on a ready game's button while SAVE HIGH SCORE is ON and one is
+ *  stored: with it OFF the stored one is not in use (src/app/saves.ts). Super Pac-Man's two versions keep one. */
 export function syncPickerUi() {
   const lastGame = parseGameKind(store.get('game'));
   for (const b of gameButtons()) {
@@ -74,6 +77,12 @@ export function syncPickerUi() {
         : partial ? partialBadge(kind)
         : 'TAP TO IMPORT .ZIP';
     }
+    const high = b.querySelector<HTMLElement>('.pick-high');
+    const best = ready && settings.saveHigh ? storedHigh(kind) : 0;
+    if (high) {
+      high.hidden = best === 0;
+      high.textContent = best ? highScoreText(best) : '';
+    }
   }
   manageBtn.hidden = !CHIP_SPECS.some((s) => !!chipPool[s.id]);
 }
@@ -90,15 +99,12 @@ export function showPicker() {
   updateGestureExclusion();
 }
 
-/** Power on the picked game's board, at its title screen (a saved game waits on CONT). A game whose ROMs are not
- *  all imported yet opens the file chooser instead. */
-function choose(kind: GameKind) {
-  if (!isGameReady(kind, chipPool)) {
-    romInput.click();
-    return;
-  }
-  store.set('game', kind);
-  pickerEl.hidden = true;
+/** Power on a new board for game `kind`, the last one switched off (its high score stored first), from a clean
+ *  session: the TEST switch off and its session over, nothing paused or held, no hidden run or confirm under way. A
+ *  new board, not the old one reset, so that it runs the program VERSION picks now. `selfTest`: show the program's
+ *  power-on self-test, which a tap skips (a game picked); else run it hidden to the title screen (RESTART TO APPLY).
+ *  A saved game then waits on CONT. */
+function powerOnGame(kind: GameKind, selfTest: boolean) {
   sound.resume();
   void sound.unlock();
   saveHigh();   // the last board is switched off
@@ -110,6 +116,7 @@ function choose(kind: GameKind) {
   releaseHeld();
   session.dirPulse = 0;
   session.hiddenLeft = 0;
+  session.latched = null;
   quitConfirm.disarm();
   startConfirm.disarm();
   showToast(null);
@@ -119,11 +126,10 @@ function choose(kind: GameKind) {
   applyButtonFeature();
   forgetSavedGame();
   sound.setup(m.soundSetup);
-  sound.openStream(wsgWorkletUrl);
+  sound.openStream(wsgWorkletUrl, soundFailed);
   sound.flushStream();
   session.streamReset = false;
-  m.powerOn(false);   // run the ROM's own power-on self-test (a tap skips it)
-  onBoot();
+  powerOn(m, selfTest);
 
   forgetShownStatus();
   restartClock();
@@ -131,6 +137,25 @@ function choose(kind: GameKind) {
   syncUi();
   resize();
   ensureLoop();
+}
+
+/** Power on the picked game's board, at its title screen (a saved game waits on CONT). A game whose ROMs are not
+ *  all imported yet opens the file chooser instead. */
+function choose(kind: GameKind) {
+  if (!isGameReady(kind, chipPool)) {
+    romInput.click();
+    return;
+  }
+  store.set('game', kind);
+  pickerEl.hidden = true;
+  powerOnGame(kind, true);
+}
+
+/** RESTART TO APPLY on the SETTINGS screen: the running game's board powered on again with the switches as they
+ *  stand, straight to its title screen. */
+export function restartGame() {
+  const m = session.machine;
+  if (m) powerOnGame(m.kind, false);
 }
 
 export function wirePicker() {

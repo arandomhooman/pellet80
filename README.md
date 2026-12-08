@@ -35,7 +35,7 @@ The web app is 192 KB (77 KB gzipped). No bundled ROMs, no native dependencies, 
 ## Controls
 
 - **Touch:** Swipe anywhere to steer, or tap/slide across the on-screen D-pad (`SETTINGS -> PAD`). Super Pac-Man (SPEED) and Pac & Pal (FIRE) add a round button on the other side of the D-pad, for the other thumb; with `HIDDEN` it sits on the right.
-- **Keyboard:** Arrow keys steer, X is the game button, 5 inserts a coin, 1 and 2 start, Escape goes back.
+- **Keyboard:** Arrow keys or W, A, S, D steer, X is the game button, 5 inserts a coin, 1 and 2 start, P pauses and resumes, M mutes, Escape goes back.
 - **Gamepad (Bluetooth / USB):**
   - **D-Pad / Left Stick:** Steer
   - **Select / X:** Insert Coin

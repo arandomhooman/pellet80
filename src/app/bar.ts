@@ -28,6 +28,19 @@ export function showToast(text: string | null, dur = 3000) {
   }, dur);
 }
 
+/** The sound could not start has been said: once in a run of the app is enough, as every game picked after it would
+ *  fail the same way. */
+let soundFailSaid = false;
+const SOUND_FAIL_TEXT = 'Sound could not start on this device.';
+
+/** The sound driver could not load its AudioWorklet (src/stream-audio.ts: openStream), so the game is silent while
+ *  SOUND shows on: say so, once. */
+export function soundFailed() {
+  if (soundFailSaid) return;
+  soundFailSaid = true;
+  showToast(SOUND_FAIL_TEXT, 5000);
+}
+
 /** The keep-screen-on flag as last sent to Android (null: not sent yet). */
 let keepOn: boolean | null = null;
 
