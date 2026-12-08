@@ -4,6 +4,7 @@
 import type {
   GameEvent, GameKind, Machine, MachineFeatures, MachineMaker, SoundFrame, SoundSetup,
 } from '../machine.ts';
+import type { HighTable } from '../highscore.ts';
 import type { Settings } from '../settings.ts';
 import { createBoard, FRAME_T, type Board, type BoardSnapshot } from './board.ts';
 import { PacEvents } from './events.ts';
@@ -266,6 +267,12 @@ export class PacMachine implements Machine {
   /** Play proper: mode 3 with the maze running, not an intermission or the level-end and READY! steps. The death and
    *  ghost buzz follow this, since Ms. Pac-Man's act 1 writes the death request for one frame. */
   get inMaze(): boolean { return this.playing && this.levelState < 0x20; }
+  /** The Pac-Man board's games have no name-entry screen or BEST-5 table. */
+  readonly inNameEntry = false;
+  readonly highTable: HighTable | null = null;
+  readonly hasCustomTable = false;
+  injectHighTable(_table: HighTable) { /* none */ }
+  resetHighTable() { /* none */ }
 
   /** Put a remembered high score on the board (0x4E88-0x4E8A and the six HUD tiles 0x43F2-0x43ED), as the ROM's
    *  0x2A9B would after a score beat it. Only on an attract screen right after a reset. */

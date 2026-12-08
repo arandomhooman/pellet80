@@ -1,20 +1,23 @@
-// What the app keeps for each game across launches: its high score (SAVE HIGH SCORE) and one game in progress
-// (RESUME LEVEL), one per version of Super Pac-Man.
-import { mergeHigh, parseHigh } from '../highscore.ts';
+// What the app keeps for each game across launches: its high score and BEST-5 table (SAVE HIGH SCORE) and one game in
+// progress (RESUME LEVEL), one per version of Super Pac-Man.
+import {
+  highTablesEqual, mergeHigh, mergeHighTable, parseHigh, parseHighTable, serializeHighTable, type HighTable,
+} from '../highscore.ts';
 import { expectedRomCrc, isSnapshotOf } from '../games.ts';
 import type { GameKind } from '../machine.ts';
 import { SUPERPAC_PROGRAM_CRC } from '../mappy/romset.ts';
 import { chipPool, session, settings } from './state.ts';
 import { store } from './storage.ts';
 
-/** Per game: the storage keys of its high score and its saved game. Existing installs hold their scores and saves
- *  under exactly these names, irregular as Pac-Man's are (`high`, `pac.resume`), so they must stay as they are. */
-const KEYS: Record<GameKind, { high: string; save: string }> = {
+/** Per game: the storage keys of its high score, its BEST-5 table (where the game has one) and its saved game.
+ *  Existing installs hold their scores and saves under exactly these names, irregular as Pac-Man's are (`high`,
+ *  `pac.resume`), so they must stay as they are. */
+const KEYS: Record<GameKind, { high: string; save: string; table?: string }> = {
   pacman: { high: 'high', save: 'pac.resume' },
   mspac: { high: 'mspac.high', save: 'mspac.resume' },
   pacplus: { high: 'pacplus.high', save: 'pacplus.resume' },
-  superpac: { high: 'superpac.high', save: 'superpac.resume' },
-  pacnpal: { high: 'pacnpal.high', save: 'pacnpal.resume' },
+  superpac: { high: 'superpac.high', save: 'superpac.resume', table: 'superpac.table' },
+  pacnpal: { high: 'pacnpal.high', save: 'pacnpal.resume', table: 'pacnpal.table' },
 };
 
 /** Super Pac-Man's Midway version keeps its saved game under a key of its own; the Namco version keeps the game's.
@@ -27,19 +30,44 @@ const MIDWAY_SAVE = 'superpac.midway.resume';
 
 export const storedHigh = (kind: GameKind): number => parseHigh(store.get(KEYS[kind].high), kind);
 
-/** Store the running board's high score, if it beats the stored one. Not the score the program itself starts with
- *  (Super Pac-Man's follows its BONUS LIFE and LIVES switches: 30,000, 40,000 or none): nobody scored that, and
- *  stored, it would stay on the row after the switches change. */
-export function saveHigh() {
+/** The stored BEST-5 table of `kind`, validated; null when missing, damaged, or for a game without one. Super Pac-Man's
+ *  Namco and Midway versions share one stored table, as they share their high score. */
+export const storedHighTable = (kind: GameKind): HighTable | null => {
+  const key = KEYS[kind].table;
+  return key ? parseHighTable(store.get(key), kind) : null;
+};
+
+/** Store the running board's BEST-5 table, when it has one and someone changed it from the boot factory table. Never
+ *  stores the untouched factory table (Super Pac-Man's follows LIVES / BONUS LIFE), and never lowers any rank below the
+ *  table already stored. */
+export function saveHighTable() {
   const m = session.machine;
-  if (!m || !m.booted || !settings.saveHigh || m.high === m.defaultHigh) return;
-  const kind = m.kind;
-  store.set(KEYS[kind].high, String(mergeHigh(storedHigh(kind), m.high)));
+  if (!m || !m.settled || !settings.saveHigh || !m.hasCustomTable) return;
+  const key = KEYS[m.kind].table;
+  if (!key) return;
+  const table = m.highTable;
+  if (!table) return;
+  const prev = storedHighTable(m.kind);
+  const next = mergeHighTable(prev, table);
+  if (!highTablesEqual(prev, next)) store.set(key, serializeHighTable(next));
 }
 
-/** RESET HIGH SCORE on the SETTINGS screen. */
+/** Store the running board's high score (if it beats the stored one) and its BEST-5 table (if changed from boot). Not
+ *  the scalar score the program itself starts with (Super Pac-Man's follows its BONUS LIFE and LIVES switches: 30,000,
+ *  40,000 or none): nobody scored that, and stored, it would stay on the row after the switches change. */
+export function saveHigh() {
+  const m = session.machine;
+  if (!m || !m.booted || !settings.saveHigh) return;
+  const kind = m.kind;
+  if (m.high !== m.defaultHigh) store.set(KEYS[kind].high, String(mergeHigh(storedHigh(kind), m.high)));
+  saveHighTable();
+}
+
+/** RESET HIGH SCORE on the SETTINGS screen: clears both the stored top score and any stored BEST-5 table. */
 export function clearStoredHigh(kind: GameKind) {
   store.del(KEYS[kind].high);
+  const tableKey = KEYS[kind].table;
+  if (tableKey) store.del(tableKey);
 }
 
 // ---- RESUME LEVEL (app option): the whole machine (CPU, RAM, latches) as a snapshot, saved on pause / hide / QUIT

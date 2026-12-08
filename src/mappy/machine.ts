@@ -13,7 +13,9 @@ import type {
   GameEvent, GameKind, Machine, MachineFeatures, MachineMaker, SoundFrame, SoundSetup,
 } from '../machine.ts';
 import type { MappyCoinage, Settings } from '../settings.ts';
-import { SCORE_MAX } from '../highscore.ts';
+import {
+  HIGH_TABLE_ENTRIES, SCORE_MAX, validateHighTable, type HighEntry, type HighTable,
+} from '../highscore.ts';
 import { createMappyBoard, type MappyBoard, type MappySnapshot } from './board.ts';
 import { buildMappyPack, mappyRomCrc, type MappyKind, type MappyPack, type MappyVersion } from './romset.ts';
 import { N15XX_MAX_WRITES, n15xxFrame, n15xxSetup, n15xxWrite } from './sound.ts';
@@ -47,6 +49,8 @@ export function pacnpalDips(s: Settings): { dsw1: number; dsw2: number } {
 
 // ---- scores: BCD of the score / 10, three bytes
 const bcd = (b: number): number => (b >> 4) * 10 + (b & 15);
+const isBcd = (b: number): boolean => (b >> 4) <= 9 && (b & 15) <= 9;
+const bcdByte = (n: number): number => ((Math.floor(n / 10) % 10) << 4) | (n % 10);
 /** Three BCD bytes, the high one first (Super Pac-Man), as a score. */
 export const scoreBE = (r: Uint8Array, a: number): number => (bcd(r[a]) * 10000 + bcd(r[a + 1]) * 100 + bcd(r[a + 2])) * 10;
 /** Three BCD bytes, the low one first (Pac & Pal), as a score. */
@@ -55,6 +59,78 @@ export const scoreLE = (r: Uint8Array, a: number): number => (bcd(r[a + 2]) * 10
 export function scoreBytes(n: number): [number, number, number] {
   const s = String(Math.floor(Math.min(SCORE_MAX.superpac, Math.max(0, n)) / 10)).padStart(6, '0');
   return [0, 2, 4].map((i) => (+s[i] << 4) | +s[i + 1]) as [number, number, number];
+}
+
+// ---- BEST-5 high-score table (five 8-byte entries in main CPU RAM)
+// Super Pac-Man (both Namco and Midway): 0x1138-0x115F. Each 8-byte entry is 3 bytes score/10 (BCD, high byte first),
+// 1 byte stage (BCD), 3 bytes initials (0x40 '.', 0x41-0x5A 'A'-'Z', 0x20 space on unentered slots) and 1 unused 0x20
+// padding byte (skipped by 0xECA1). Both versions share identical table addresses, code and glyphs for these codes.
+//
+// Pac & Pal: 0x104D-0x1074 (note: MAME's hiscore.dat starts 1 byte early at 0x104C, the 0xFF terminator of the scratch
+// entry at 0x1045-0x104C, and omits 0x1074). Each 8-byte entry is 3 bytes score/10 (BCD, high byte first -- unlike the
+// live score 0x116A and high score 0x116D, which are low byte first), 1 byte round (BCD), 3 bytes initials (0x0A-0x23
+// 'A'-'Z', 0x24 space, 0x25 '.'), and a mandatory 0xFF string terminator at byte +7: the name-entry screen's string
+// printer at 0xB2B4 scans until 0xFF, so any other byte at +7 overruns into the following rows and corrupts them.
+const TABLE_BYTES = HIGH_TABLE_ENTRIES * 8;
+const tableBase = (kind: MappyKind): number => (kind === 'pacnpal' ? 0x104d : 0x1138);
+const tablePad = (kind: MappyKind): number => (kind === 'pacnpal' ? 0xff : 0x20);
+
+function decodeTableChar(kind: MappyKind, b: number): string | null {
+  if (kind === 'pacnpal') {
+    if (b >= 0x0a && b <= 0x23) return String.fromCharCode(0x41 + b - 0x0a);
+    if (b === 0x24) return ' ';
+    if (b === 0x25) return '.';
+    return null;
+  }
+  if (b >= 0x41 && b <= 0x5a) return String.fromCharCode(b);
+  if (b === 0x20) return ' ';
+  if (b === 0x40) return '.';
+  return null;
+}
+
+function encodeTableChar(kind: MappyKind, ch: string): number {
+  if (kind === 'pacnpal') {
+    if (ch === ' ') return 0x24;
+    if (ch === '.') return 0x25;
+    return ch.charCodeAt(0) - 0x41 + 0x0a;
+  }
+  if (ch === ' ') return 0x20;
+  if (ch === '.') return 0x40;
+  return ch.charCodeAt(0);
+}
+
+/** Decode the 40-byte BEST-5 table from main CPU RAM for `kind`, or null if any byte or ordering is invalid. */
+export function readHighTable(ram: Uint8Array, kind: MappyKind): HighTable | null {
+  const base = tableBase(kind), pad = tablePad(kind);
+  const entries: HighEntry[] = [];
+  for (let i = 0; i < HIGH_TABLE_ENTRIES; i++) {
+    const a = base + i * 8;
+    if (!isBcd(ram[a]) || !isBcd(ram[a + 1]) || !isBcd(ram[a + 2]) || !isBcd(ram[a + 3]) || ram[a + 7] !== pad) {
+      return null;
+    }
+    const c0 = decodeTableChar(kind, ram[a + 4]);
+    const c1 = decodeTableChar(kind, ram[a + 5]);
+    const c2 = decodeTableChar(kind, ram[a + 6]);
+    if (c0 === null || c1 === null || c2 === null) return null;
+    entries.push({ score: scoreBE(ram, a), stage: bcd(ram[a + 3]), name: c0 + c1 + c2 });
+  }
+  return validateHighTable(entries, kind);
+}
+
+/** Write a validated five-entry BEST-5 table into main CPU RAM for `kind`, including each entry's padding or 0xFF
+ *  terminator byte. */
+export function writeHighTable(ram: Uint8Array, kind: MappyKind, table: HighTable) {
+  const base = tableBase(kind), pad = tablePad(kind);
+  for (let i = 0; i < HIGH_TABLE_ENTRIES; i++) {
+    const a = base + i * 8, e = table[i];
+    const [b0, b1, b2] = scoreBytes(e.score);
+    ram[a] = b0; ram[a + 1] = b1; ram[a + 2] = b2;
+    ram[a + 3] = bcdByte(e.stage);
+    ram[a + 4] = encodeTableChar(kind, e.name[0]);
+    ram[a + 5] = encodeTableChar(kind, e.name[1]);
+    ram[a + 6] = encodeTableChar(kind, e.name[2]);
+    ram[a + 7] = pad;
+  }
 }
 /** The 7 HUD tiles of a score, digit 10^k first (the tilemap puts a lower address further right): `zero` + the digit,
  *  or `blank` for a leading zero above the tens digit (a score of 0 shows "00", as the games draw it). */
@@ -82,6 +158,10 @@ interface GameMap {
   inGame(r: Uint8Array): boolean;
   playing(r: Uint8Array): boolean;
   inMaze(r: Uint8Array): boolean;
+  /** Active letter-input phase of the name-entry screen (the app pulses stick inputs and drops stale saves here). */
+  inNameEntry(r: Uint8Array, snd: Uint8Array): boolean;
+  /** Start address of the 40-byte BEST-5 table in main CPU RAM. */
+  tableAddr: number;
   credits(r: Uint8Array): number;
   players(r: Uint8Array): number;
   player(r: Uint8Array): number;
@@ -111,20 +191,33 @@ interface GameMap {
   fruit: readonly number[];
 }
 
+/** Super Pac-Man: task 1's resume pointer 0x1108-0x1109 while the name-entry screen is up: 0xEC17 during active
+ *  letter input (0xEC14: JSR 0xE2BB), 0xEC33 during the 60-frame confirmation flash (0xEC30), and 0xEC3C while waiting
+ *  for the name-entry music (0x4044 / 0x4045) to finish. Identical addresses in Namco and Midway. */
+const superpacEntryScreen = (r: Uint8Array): boolean =>
+  r[0x1108] === 0xec && (r[0x1109] === 0x17 || r[0x1109] === 0x33 || r[0x1109] === 0x3c);
+
 /** Super Pac-Man (both versions: the same RAM map). */
 const SUPERPAC: GameMap = {
   font: 'superpac',
-  // 0x10E8: written 1 at 0xE48C, the frame before attract starts; the RAM test never leaves 1 there
+  // 0x10E8: written 1 at 0xE48C on frame 395, one frame before JMP 0xC000 runs 0xEB3B (frame 396) to build the factory
+  // BEST-5 table at 0x1138-0x115F; the RAM test never leaves 1 there. Because 0xEB3B runs on frame 396, any table read
+  // or write (and the bootTable capture) must wait until `settled` (frame 397), never frame 395.
   bootFlag: (r) => r[0x10e8] === 1,
   bootHold: 1,
-  // the boot frame and the next still show the self-test's crosshatch; the title is drawn from the one after
+  // the boot frame (395) and frame 396 still show the self-test's crosshatch and initialize the BEST-5 table (0xEB3B);
+  // the title is drawn from frame 397 (`settled`), after which the factory table is stable until a reset
   settleFrames: 2,
   // 0x10C7: 1 while attract runs (0xC009), 0 from a start (0xE7AC); 0x108B: 1 from the first credit to attract
   inGame: (r) => r[0x10c7] === 0 && r[0x108b] === 1,
-  // 0x1086: 1 from the end of the start tune (0xE7F5) to GAME OVER
-  playing: (r) => r[0x1086] === 1,
+  // 0x1086: 1 from the end of the start tune (0xE7F5) to GAME OVER in 1P (0xEA7F), but in 2P it stays 1 across both
+  // players' name entry until 0xEAD4; excluding the name-entry screen stops autosave from snapshotting it
+  playing: (r) => r[0x1086] === 1 && !superpacEntryScreen(r),
   // task 1's resume pointer 0x1108 is 0xE844, the per-frame play loop, exactly while the maze runs
   inMaze: (r) => r[0x1086] === 1 && r[0x1108] === 0xe8 && r[0x1109] === 0x44,
+  // task 1's resume pointer 0x1108 is 0xEC17 exactly while the letter-input loop runs
+  inNameEntry: (r) => r[0x1108] === 0xec && r[0x1109] === 0x17,
+  tableAddr: 0x1138,
   // 0x10C0: the 56XX's credit count, copied every frame by the IRQ (0xE369)
   credits: (r) => bcd(r[0x10c0]),
   // 0x1082: credits the start took, less one
@@ -170,6 +263,12 @@ const PACNPAL: GameMap = {
   playing: (r) => r[0x0839] === 0xff && r[0x1175] !== 0 && r[0x1041] === 0,
   // 0x1100: the pointer to Pac-Man's cell in the maze map (0x11xx while he is in the maze, 0 between lives)
   inMaze: (r) => r[0x0839] === 0xff && r[0x1100] === 0x11 && r[0x1175] !== 0,
+  // 0x1041 is 1 during start tunes (lives 0x1175 > 0) and 0xB000 name entry (0x1175 == 0); 0x1085 is the letter slot
+  // (0-2 while taking input, 3 once done). Requiring a name-entry music request (0x4055 1st place or 0x4056 2nd-5th,
+  // written only by 0xB000) also rules out the brief non-qualifying check 0xB002-0xB038 before 0xB247 clears 0x1041.
+  inNameEntry: (r, snd) =>
+    r[0x0839] === 0xff && r[0x1175] === 0 && r[0x1041] === 1 && r[0x1085] < 3 && (snd[0x55] !== 0 || snd[0x56] !== 0),
+  tableAddr: 0x104d,
   // 0x085A: the program counts coins and credits itself
   credits: (r) => bcd(r[0x085a]),
   // 0x1023: game bits, 0xFF on the attract screens; bit 0 player 1's turn, bit 1 player 2's
@@ -297,9 +396,11 @@ export class MappyMachine implements Machine {
   private sinceBoot = 0;
   /** A life of the game being played has started (its first maze frame): Super Pac-Man's lives count changes then. */
   private lifeStarted = false;
-  /** The high score as last read other than 0 (holdHigh), and as the program set it at boot (setHigh(0)). */
+  /** The high score as last read other than 0 (holdHigh), as the program set it at boot (setHigh(0)), and the factory
+   *  40-byte BEST-5 table captured once `settled` (never stored in snapshots; kept across restore()). */
   private lastHigh = 0;
   private bootHigh = 0;
+  private bootTable: Uint8Array | null = null;
   private coins = 0;
   private coinT = 0;
   /** A start press under way: the players, the frames it may still wait for the program, the frames the switch
@@ -344,6 +445,7 @@ export class MappyMachine implements Machine {
     this.justBooted = false;
     this.bootRun = 0;
     this.lastHigh = 0;
+    this.bootTable = null;
     this.lifeStarted = false;
     this.frames = 0;
     this.coins = 0;
@@ -478,6 +580,7 @@ export class MappyMachine implements Machine {
       this.booted = false;
       this.justBooted = false;
       this.bootRun = 0;
+      this.bootTable = null;
     } else if (m.bootFlag(r) === this.booted) {
       this.bootRun = 0;
       if (this.booted) this.sinceBoot++;
@@ -485,6 +588,7 @@ export class MappyMachine implements Machine {
       this.bootRun = 0;
       this.booted = !this.booted;
       this.justBooted = this.booted;
+      this.bootTable = null;
       if (this.booted) {
         this.sinceBoot = 0;
         this.bootHigh = m.high(r);
@@ -492,6 +596,12 @@ export class MappyMachine implements Machine {
       }
     } else if (this.booted) {
       this.sinceBoot++;
+    }
+    // Capture the factory BEST-5 table on the exact frame `settled` is first reached (frame 397 on Super Pac-Man, one
+    // frame after 0xC000: JSR 0xEB3B initializes 0x1138-0x115F on frame 396; frame 806 on Pac & Pal, after 0xCF3A on
+    // frame 802). Checking sinceBoot === settleFrames avoids capturing a restored snapshot's custom table later.
+    if (this.booted && this.sinceBoot === m.settleFrames && !this.bootTable) {
+      this.bootTable = new Uint8Array(r.subarray(m.tableAddr, m.tableAddr + TABLE_BYTES));
     }
     if (this.booted) {
       const h = m.high(r);
@@ -523,6 +633,8 @@ export class MappyMachine implements Machine {
   get playing(): boolean { return this.booted && this.skipT < 0 && this.map.playing(this.board.ram); }
   /** The maze is played (not while SKIP runs: no game events then). */
   get inMaze(): boolean { return this.booted && this.skipT < 0 && this.map.inMaze(this.board.ram); }
+  /** Active letter-input phase of the name-entry screen. */
+  get inNameEntry(): boolean { return this.booted && this.map.inNameEntry(this.board.ram, this.board.snd); }
   /** SKIP is under way: the freeze switch is closed. */
   get skipping(): boolean { return this.skipT >= 0; }
   /** Credits (neither board has free play). */
@@ -556,10 +668,41 @@ export class MappyMachine implements Machine {
   /** The high score the program sets at boot (Super Pac-Man: its first bonus threshold; Pac & Pal: 30,000). */
   get defaultHigh(): number { return this.bootHigh || (this.map.holdHigh ? PACNPAL_DEFAULT_HIGH : 0); }
 
-  /** Set the high score, also lower. 0 puts back the one the program sets at boot, which is what a fresh boot
-   *  shows. */
+  /** Set the high score, also lower. 0 puts back the one the program sets at boot and the factory BEST-5 table, which
+   *  is what a fresh boot shows. */
   setHigh(n: number) {
     this.writeHigh(n <= 0 ? this.defaultHigh : n);
+    if (n <= 0) this.resetHighTable();
+  }
+
+  /** The board's five-entry BEST-5 table once `settled`, or null before `settled` or if any byte is damaged. */
+  get highTable(): HighTable | null {
+    return this.settled ? readHighTable(this.board.ram, this.kind) : null;
+  }
+
+  /** True once `settled` when the live 40-byte BEST-5 table differs from the factory table captured at boot. */
+  get hasCustomTable(): boolean {
+    if (!this.settled || !this.bootTable) return false;
+    const r = this.board.ram, base = this.map.tableAddr;
+    for (let i = 0; i < TABLE_BYTES; i++) if (r[base + i] !== this.bootTable[i]) return true;
+    return false;
+  }
+
+  /** Put a validated five-entry BEST-5 table into RAM once `settled`, as stored, without rewriting its entries to match
+   *  DIP defaults. Raises the scalar high score via `injectHigh` only if the table's top entry beats it. No-op before
+   *  `settled` (on Super Pac-Man, frame 396's 0xEB3B would otherwise overwrite it). */
+  injectHighTable(table: HighTable) {
+    if (!this.settled) return;
+    const valid = validateHighTable(table, this.kind);
+    if (!valid) return;
+    writeHighTable(this.board.ram, this.kind, valid);
+    this.injectHigh(valid[0].score);
+  }
+
+  /** Put back the factory BEST-5 table captured at boot (also called by `setHigh(0)`). */
+  resetHighTable() {
+    if (!this.settled || !this.bootTable) return;
+    this.board.ram.set(this.bootTable, this.map.tableAddr);
   }
 
   private writeHigh(n: number) {

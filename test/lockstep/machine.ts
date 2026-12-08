@@ -8,6 +8,7 @@
 //     [--set superpac|superpacm|pacnpal] [--quiet]
 import { createMachine, expectedRomCrc, isSnapshotOf } from '../../src/games.ts';
 import { HIDDEN_FRAMES, runHidden } from '../../src/hidden.ts';
+import { highTablesEqual, type HighTable } from '../../src/highscore.ts';
 import {
   CHIP_SPECS, GAME_CHIPS, importRomBuffers, isGameReady, missingChips, type ChipPool,
 } from '../../src/board/romset.ts';
@@ -15,7 +16,7 @@ import { removeGameRoms } from '../../src/board/romstore.ts';
 import { unzip, crc32 } from '../../src/board/zip.ts';
 import type { GameEvent, GameKind } from '../../src/machine.ts';
 import { defaultInputs, type MappyGame, type MappyInputs } from '../../src/mappy/board.ts';
-import { MappyMachine, pacnpalDips, superpacDips, type MappyMachineSnapshot } from '../../src/mappy/machine.ts';
+import { MappyMachine, pacnpalDips, scoreBytes, superpacDips, type MappyMachineSnapshot } from '../../src/mappy/machine.ts';
 import { SUPERPAC_PROGRAM_CRC, buildMappyPack, type MappyKind } from '../../src/mappy/romset.ts';
 import { n15xxWords, n15xxWrite } from '../../src/mappy/sound.ts';
 import { textCode, videoRamOffset, VIDEO_H, VIDEO_W, type MappyFont } from '../../src/mappy/video.ts';
@@ -764,6 +765,103 @@ function rackChecks(set: string, kind: MappyKind, base: Settings, pool: ChipPool
 }
 
 // =====================================================================================================================
+// 6d. BEST-5 table and initials: boot, inject synthetic table once settled, qualify, enter initials with pulsed inputs,
+//     verify update, reset with setHigh(0), and restore across fresh hidden and non-hidden boots
+function initialsChecks(set: string, kind: MappyKind, base: Settings, pool: ChipPool) {
+  section = `${set} initials`;
+  const synth: HighTable = [
+    { score: 65000, stage: 6, name: 'A.B' },
+    { score: 55000, stage: 5, name: 'C.D' },
+    { score: 45000, stage: 4, name: 'E.F' },
+    { score: 35000, stage: 3, name: 'G.H' },
+    { score: 25000, stage: 2, name: 'I.J' },
+  ];
+  const s = settingsFor({ ...base, spLives: 1, ppLives: 1, ppBonus: 7 });
+  const m = mappy(kind, s, pool);
+  m.powerOn(true);
+  m.justBooted = false;
+  check(m.settled && m.highTable !== null && !m.hasCustomTable && !m.inNameEntry,
+    'fresh settled boot: factory table readable, not custom, not in name entry');
+
+  m.injectHighTable(synth);
+  runUntil(m, () => false, 10);
+  check(m.hasCustomTable && highTablesEqual(m.highTable, synth) && m.high === 65000,
+    'synthetic table written once settled survives and raises high score to 65000');
+
+  m.coin();
+  runUntil(m, () => m.credits >= 1, 100);
+  m.pressStart(1);
+  runUntil(m, () => m.inMaze, 900);
+  // force a qualifying 1st-place score (72,000) and stage/round 7 in RAM
+  const [b0, b1, b2] = scoreBytes(72000);
+  if (kind === 'pacnpal') {
+    m.board.ram[0x116a] = b2; m.board.ram[0x116b] = b1; m.board.ram[0x116c] = b0;
+    m.board.ram[0x1168] = 7;
+  } else {
+    m.board.ram[0x1000] = b0; m.board.ram[0x1001] = b1; m.board.ram[0x1002] = b2;
+    m.board.ram[0x1003] = 0x07;
+  }
+  const tEntry = runUntil(m, () => m.inNameEntry, 20000);
+  check(tEntry > 0 && m.inGame && m.inNameEntry && !m.playing && !m.inMaze,
+    `reached name entry after ${tEntry} frames (inGame, inNameEntry, not playing)`);
+
+  // enter "K.Z" using short 2-frame pulses (each slot starts on 'A')
+  const pulseDir = (dir: number, steps: number) => {
+    for (let i = 0; i < steps; i++) {
+      m.dir = dir; runUntil(m, () => false, 2);
+      m.dir = -1; runUntil(m, () => false, 2);
+    }
+  };
+  const pulseBtn = () => {
+    m.button = true; runUntil(m, () => false, 2);
+    m.button = false; runUntil(m, () => false, 2);
+  };
+  const cycle = kind === 'pacnpal' ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZ .' : '.ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const aIdx = cycle.indexOf('A');
+  for (const ch of 'K.Z') {
+    const tgt = cycle.indexOf(ch);
+    const diff = (tgt - aIdx + cycle.length) % cycle.length;
+    if (diff <= cycle.length / 2) pulseDir(3, diff);
+    else pulseDir(1, cycle.length - diff);
+    pulseBtn();
+  }
+  check(!m.inNameEntry, 'inNameEntry clears after the 3rd letter is confirmed');
+  const tAttract = runUntil(m, () => !m.inGame, 3000);
+  const saved = m.highTable;
+  check(tAttract > 0 && saved !== null && m.hasCustomTable &&
+    saved[0].name === 'K.Z' && saved[0].stage === 7 && saved[0].score >= 72000 &&
+    saved[1].name === 'A.B' && saved[1].score === 65000 &&
+    saved[4].name === 'G.H' && saved[4].score === 35000,
+  `returned to attract (+${tAttract}f): K.Z inserted 1st (${saved?.[0].score} stg ${saved?.[0].stage}), A.B -> 2nd, I.J dropped`);
+
+  // setHigh(0) restores both boot high score and factory table
+  m.setHigh(0);
+  check(!m.hasCustomTable && m.high === m.defaultHigh,
+    `setHigh(0) restores factory table and default high (${m.high})`);
+
+  // fresh hidden power-on: inject saved table once settled, check it persists
+  m.powerOn(true);
+  m.justBooted = false;
+  check(m.settled && !m.hasCustomTable, 'after hidden power-on: factory table back');
+  if (saved) {
+    m.injectHighTable(saved);
+    runUntil(m, () => false, 30);
+    check(m.hasCustomTable && highTablesEqual(m.highTable, saved) && m.high === saved[0].score &&
+      hudHigh(m).trim() === String(saved[0].score),
+    `hidden power-on: restored table and HUD (${hudHigh(m).trim()}) hold 30 frames on`);
+
+    // fresh non-hidden cold boot: wait until settled (past Super Pac-Man frame 396 0xEB3B!), inject and verify
+    m.powerOn(false);
+    runUntil(m, () => m.settled, 2000);
+    m.justBooted = false;
+    m.injectHighTable(saved);
+    runUntil(m, () => false, 30);
+    check(m.hasCustomTable && highTablesEqual(m.highTable, saved) && m.high === saved[0].score,
+      'non-hidden cold boot: restored table once settled holds 30 frames on');
+  }
+}
+
+// =====================================================================================================================
 // 7. speed: frame() plus the picture, per game, and after switching games in one process
 function perfChecks(pool: ChipPool, spPool: ChipPool) {
   section = 'speed';
@@ -821,6 +919,7 @@ for (const [set, kind, pool, s] of SETS) {
   soundChecks(set, kind, pool, s);
   if (set !== 'superpacm') coinageChecks(set, kind, pool, s);
   rackChecks(set, kind, s, pool);
+  initialsChecks(set, kind, s, pool);
 }
 const perf = onlySet ? [] : perfChecks(ppPool, spPool);
 console.log('\n' + lines.filter((l) => quiet || l.startsWith('FAIL')).join('\n'));

@@ -4,9 +4,10 @@
 // pulses, booting and resets, the high score, lives, snapshots). test/lockstep/machine.ts checks the same machine on
 // the real programs. Run via `npm test`.
 import type { MachineMaker } from '../src/machine.ts';
+import { highTablesEqual, type HighTable } from '../src/highscore.ts';
 import {
-  MAPPY_BOARD, MappyEvents, MappyMachine, pacnpalDips, scoreBE, scoreBytes, scoreLE, scoreTiles, superpacDips,
-  type MappyMachineSnapshot,
+  MAPPY_BOARD, MappyEvents, MappyMachine, pacnpalDips, readHighTable, scoreBE, scoreBytes, scoreLE, scoreTiles,
+  superpacDips, writeHighTable, type MappyMachineSnapshot,
 } from '../src/mappy/machine.ts';
 import type { MappyKind, MappyPack } from '../src/mappy/romset.ts';
 import { DEFAULT_SETTINGS, OPTIONS, type Settings } from '../src/settings.ts';
@@ -494,6 +495,157 @@ const inputs = (m: MappyMachine) => {
   let threw = false;
   try { p.restore(snap); } catch { threw = true; }
   check(threw, 'a Pac & Pal machine refuses a Super Pac-Man snapshot');
+}
+
+// ---- BEST-5 table encoding, bootTable capture at settled, inject / reset / restore, and inNameEntry flags
+{
+  const FACTORY_SYNTH: HighTable = [
+    { score: 30000, stage: 0, name: 'A.A' },
+    { score: 30000, stage: 0, name: 'B.B' },
+    { score: 30000, stage: 0, name: 'C.C' },
+    { score: 30000, stage: 0, name: 'D.D' },
+    { score: 30000, stage: 0, name: 'E.E' },
+  ];
+  const CUSTOM_SYNTH: HighTable = [
+    { score: 1234560, stage: 99, name: 'K.Z' },
+    { score: 54320, stage: 12, name: 'M N' },
+    { score: 45000, stage: 4, name: 'P.Q' },
+    { score: 30000, stage: 1, name: 'R  ' },
+    { score: 0, stage: 0, name: '   ' },
+  ];
+  const LOWER_SYNTH: HighTable = [
+    { score: 35000, stage: 3, name: 'L.L' },
+    { score: 30000, stage: 0, name: 'A.A' },
+    { score: 30000, stage: 0, name: 'B.B' },
+    { score: 30000, stage: 0, name: 'C.C' },
+    { score: 30000, stage: 0, name: 'D.D' },
+  ];
+
+  // pure RAM encode / decode + corruption checks for both games
+  for (const kind of ['superpac', 'pacnpal'] as const) {
+    const base = kind === 'pacnpal' ? 0x104d : 0x1138;
+    const pad = kind === 'pacnpal' ? 0xff : 0x20;
+    const ram = new Uint8Array(0x2000);
+    ram[base - 1] = 0x55;
+    writeHighTable(ram, kind, CUSTOM_SYNTH);
+    check(ram[base - 1] === 0x55, `${kind}: writeHighTable does not touch the byte before the table`);
+    check(highTablesEqual(readHighTable(ram, kind), CUSTOM_SYNTH), `${kind}: readHighTable / writeHighTable round trip`);
+    // score BE in RAM for both games; byte +7 is 0x20 (superpac) or 0xFF (pacnpal)
+    check(ram[base] === 0x12 && ram[base + 1] === 0x34 && ram[base + 2] === 0x56 && ram[base + 3] === 0x99 &&
+      ram[base + 7] === pad, `${kind}: entry 0 BE BCD score, BCD stage and +7 sentinel`);
+    // corrupt byte +7 (critical for Pac & Pal's 0xB2B4 0xFF terminator)
+    const badPad = new Uint8Array(ram);
+    badPad[base + 7] = pad ^ 1;
+    check(readHighTable(badPad, kind) === null, `${kind}: rejects wrong +7 sentinel byte`);
+    // corrupt BCD score nibble
+    const badScore = new Uint8Array(ram);
+    badScore[base + 1] = 0xab;
+    check(readHighTable(badScore, kind) === null, `${kind}: rejects non-BCD score nibble`);
+    // corrupt BCD stage nibble
+    const badStage = new Uint8Array(ram);
+    badStage[base + 3] = 0x0a;
+    check(readHighTable(badStage, kind) === null, `${kind}: rejects non-BCD stage nibble`);
+    // corrupt name character (including 0xFF inside a Pac & Pal name)
+    const badChar = new Uint8Array(ram);
+    badChar[base + 4] = kind === 'pacnpal' ? 0xff : 0x5b;
+    check(readHighTable(badChar, kind) === null, `${kind}: rejects invalid name character byte`);
+    // unsorted scores
+    const unsorted = new Uint8Array(ram);
+    unsorted.set(ram.subarray(base, base + 8), base + 8);
+    unsorted.set(ram.subarray(base + 8, base + 16), base);
+    check(readHighTable(unsorted, kind) === null, `${kind}: rejects unsorted table`);
+  }
+
+  // settled gate, bootTable capture, injectHighTable, resetHighTable, setHigh(0), and restore() keeping bootTable
+  for (const kind of ['superpac', 'pacnpal'] as const) {
+    const m = make(kind);
+    const r = m.board.ram;
+    if (kind === 'superpac') r.set([0x00, 0x30, 0x00], 0x1087);
+    boot(m);
+    // booted but not settled yet (simulates Super Pac-Man frame 395 before frame 396's 0xEB3B)
+    check(m.booted && !m.settled && m.highTable === null && !m.hasCustomTable,
+      `${kind}: before settled, highTable is null and hasCustomTable is false`);
+    m.injectHighTable(CUSTOM_SYNTH);
+    check(readHighTable(r, kind) === null, `${kind}: injectHighTable before settled is a no-op`);
+    // simulate the program writing its factory table before settled (frame 396 on Super Pac-Man)
+    writeHighTable(r, kind, FACTORY_SYNTH);
+    m.frame();
+    check(!m.settled, `${kind}: frame +1 still not settled`);
+    m.frame();
+    check(m.settled && highTablesEqual(m.highTable, FACTORY_SYNTH) && !m.hasCustomTable,
+      `${kind}: at settled, bootTable captured from RAM and hasCustomTable is false`);
+    // injecting a table raises scalar high via injectHigh when entry 0 beats it
+    m.injectHighTable(CUSTOM_SYNTH);
+    check(m.hasCustomTable && highTablesEqual(m.highTable, CUSTOM_SYNTH) && m.high === 1234560,
+      `${kind}: injectHighTable writes table and raises high via injectHigh`);
+    // resetHighTable puts back bootTable without touching scalar high
+    m.resetHighTable();
+    check(!m.hasCustomTable && highTablesEqual(m.highTable, FACTORY_SYNTH) && m.high === 1234560,
+      `${kind}: resetHighTable restores bootTable`);
+    // setHigh(0) restores both defaultHigh and bootTable
+    m.injectHighTable(CUSTOM_SYNTH);
+    m.setHigh(0);
+    check(!m.hasCustomTable && highTablesEqual(m.highTable, FACTORY_SYNTH) && m.high === 30000,
+      `${kind}: setHigh(0) restores both boot high score and factory table`);
+    // DIP default (e.g. 40,000) higher than stored table #1 (35,000): table written verbatim, scalar high stays 40,000
+    m.setHigh(40000);
+    m.injectHighTable(LOWER_SYNTH);
+    check(m.high === 40000 && highTablesEqual(m.highTable, LOWER_SYNTH),
+      `${kind}: table below current high writes verbatim without lowering scalar high`);
+    // snapshot has no bootTable field; restore() keeps the running machine's own bootTable
+    const snap = JSON.parse(JSON.stringify(m.snapshot())) as MappyMachineSnapshot;
+    check(!('bootTable' in snap), `${kind}: bootTable is not part of MappyMachineSnapshot`);
+    m.resetHighTable();
+    check(!m.hasCustomTable, `${kind}: factory table before restore`);
+    m.restore(snap);
+    check(m.hasCustomTable && highTablesEqual(m.highTable, LOWER_SYNTH),
+      `${kind}: restore brings back snapshot RAM while keeping running machine's bootTable`);
+    m.resetHighTable();
+    check(!m.hasCustomTable && highTablesEqual(m.highTable, FACTORY_SYNTH),
+      `${kind}: resetHighTable still restores running machine's bootTable after restore()`);
+    // restoring onto a fresh unbooted machine must not capture snapshot's custom table as bootTable on later frames
+    const fresh = make(kind);
+    fresh.restore(snap);
+    fresh.frame();
+    check(!fresh.hasCustomTable && highTablesEqual(fresh.highTable, LOWER_SYNTH),
+      `${kind}: fresh machine after restore does not mis-capture snapshot table as bootTable`);
+    // watchdog reset clears bootTable until settled again
+    m.board.ram[0x1f01] = 1;
+    for (let k = 0; k < 20 && m.booted; k++) m.frame();
+    check(!m.booted && m.highTable === null && !m.hasCustomTable, `${kind}: reset clears bootTable`);
+  }
+
+  // inNameEntry and Super Pac-Man playing excluding name-entry screen (2P guard)
+  {
+    const sp = make('superpac');
+    boot(sp);
+    const r = sp.board.ram;
+    r[0x10c7] = 0; r[0x108b] = 1; r[0x1086] = 1;
+    r[0x1108] = 0xe8; r[0x1109] = 0x44;
+    check(sp.playing && sp.inMaze && !sp.inNameEntry, 'Super Pac-Man: maze play is playing and not inNameEntry');
+    r[0x1108] = 0xec; r[0x1109] = 0x17;
+    check(sp.inGame && sp.inNameEntry && !sp.playing && !sp.inMaze,
+      'Super Pac-Man: 0xEC17 is inNameEntry and not playing (even with 0x1086 = 1 in 2P)');
+    for (const lo of [0x33, 0x3c]) {
+      r[0x1109] = lo;
+      check(sp.inGame && !sp.inNameEntry && !sp.playing,
+        `Super Pac-Man: 0xEC${hex(lo).slice(2)} outro is neither inNameEntry nor playing`);
+    }
+
+    const pp = make('pacnpal');
+    boot(pp);
+    const pr = pp.board.ram, ps = pp.board.snd;
+    pr[0x0839] = 0xff; pr[0x1175] = 3; pr[0x1041] = 1; ps[0x55] = 1;
+    check(!pp.inNameEntry && !pp.playing, 'Pac & Pal: start tune (lives > 0) is not inNameEntry');
+    pr[0x1175] = 0; pr[0x1085] = 0; ps[0x55] = 0; ps[0x56] = 0;
+    check(!pp.inNameEntry, 'Pac & Pal: without music request (non-qualifying check) is not inNameEntry');
+    ps[0x55] = 1;
+    check(pp.inGame && pp.inNameEntry && !pp.playing, 'Pac & Pal: 1st-place name entry (0x4055) is inNameEntry');
+    ps[0x55] = 0; ps[0x56] = 1; pr[0x1085] = 2;
+    check(pp.inNameEntry, 'Pac & Pal: 2nd-5th name entry (0x4056, slot 2) is inNameEntry');
+    pr[0x1085] = 3;
+    check(!pp.inNameEntry && !pp.playing, 'Pac & Pal: slot 3 (all letters confirmed) ends inNameEntry');
+  }
 }
 
 console.log(fails ? `${fails} failures` : 'MAPPY MACHINE OK');

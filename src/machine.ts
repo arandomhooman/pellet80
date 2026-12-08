@@ -5,6 +5,7 @@
 // Board-neutral, with no runtime imports, so the boards and the app can both use it.
 import type { ChipPool } from './board/romset.ts';
 import type { WsgFrame, WsgRegTuple } from './board/worklet-core.ts';
+import type { HighTable } from './highscore.ts';
 import type { Settings } from './settings.ts';
 
 /** The games, by the id the app stores them under (the picker's data-game, the per-game storage keys). */
@@ -99,6 +100,9 @@ export interface Machine {
   readonly playing: boolean;
   /** The maze is being played, not an intermission or the steps between levels: game events count only then. */
   readonly inMaze: boolean;
+  /** Accepting letter input on the program's name-entry screen (the app pulses left/right stick inputs instead of
+   *  holding them, and clears pre-held controls on entry). False on boards without name entry. */
+  readonly inNameEntry: boolean;
   /** Credits, or -1 in free play. */
   readonly credits: number;
   /** Players in the game: 1 or 2. */
@@ -123,8 +127,21 @@ export interface Machine {
   /** Put a remembered high score on the board if it beats the one there. Only on an attract screen right after a
    *  reset. */
   injectHigh(n: number): void;
-  /** Set the high score to `n`, also lower; 0 shows none, as a fresh boot does. */
+  /** Set the high score to `n`, also lower; 0 shows none (or the program's boot high score and factory BEST-5 table),
+   *  as a fresh boot does. */
   setHigh(n: number): void;
+  /** The board's five-entry BEST-5 table once `settled`, or null before `settled`, if damaged, or on a board without
+   *  one. */
+  readonly highTable: HighTable | null;
+  /** True once `settled` when the live BEST-5 table differs from the factory table captured at boot. False on boards
+   *  without a table. */
+  readonly hasCustomTable: boolean;
+  /** Put a validated five-entry BEST-5 table into RAM once `settled`, as stored, raising the scalar high score via
+   *  `injectHigh` only if the table's top entry beats it. No-op before `settled` or on a board without a table. */
+  injectHighTable(table: HighTable): void;
+  /** Put back the factory BEST-5 table captured at boot (also called by `setHigh(0)`). No-op before `settled` or on a
+   *  board without a table. */
+  resetHighTable(): void;
 
   // ---- picture, lamps, sound, game events
   /** Draw the picture, SCREEN_W x SCREEN_H in the context's transform; `paused` adds PAUSED. */
