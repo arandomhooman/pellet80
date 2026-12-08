@@ -15,7 +15,7 @@ export type MappyKind = Extract<GameKind, 'superpac' | 'pacnpal'>;
 export type MappyVersion = 'namco' | 'midway';
 
 /** Where each chip goes: the main CPU's program chips by their offset from 0xA000, the sub CPU's program (0xF000),
- *  and the video and sound chips. MAME's ROM_LOAD offsets (SPEC section 2). */
+ *  and the video and sound chips. MAME's ROM_LOAD offsets. */
 interface Layout {
   main: readonly (readonly [ChipId, number])[];
   sub: ChipId;

@@ -40,14 +40,19 @@ export function wsgWords(regs: ArrayLike<number>, enabled: boolean, writes: Arra
   return out;
 }
 
+/** DSW1's coinage, lives and bonus fields, by setting. */
+const DSW_COINAGE = { free: 0, '1c1c': 1, '1c2c': 2, '2c1c': 3 } as const;
+const DSW_LIVES = { 1: 0, 2: 1, 3: 2, 5: 3 } as const;
+const DSW_BONUS = { 10000: 0, 15000: 1, 20000: 2, 0: 3 } as const;
+
 /** DSW1 as the board's switches would be set. The program reads DSW1 (coinage, lives, bonus, difficulty, ghost
  *  names) and the cabinet bit (IN1 bit 7) once, in task 0x14 (0x26D0) of its start-up after a reset, so on the
  *  SETTINGS screen they are the latched rows (settings.ts: LATCHED); its test screen (0x3174) reads them live. The
  *  rack-test switch (IN0 bit 4) is read every frame (0x08CD). */
 export function dswOf(s: Settings): number {
-  return ({ free: 0, '1c1c': 1, '1c2c': 2, '2c1c': 3 } as const)[s.coinage] |
-    ({ 1: 0, 2: 1, 3: 2, 5: 3 } as const)[s.lives] << 2 |
-    ({ 10000: 0, 15000: 1, 20000: 2, 0: 3 } as const)[s.bonus] << 4 |
+  return DSW_COINAGE[s.coinage] |
+    DSW_LIVES[s.lives] << 2 |
+    DSW_BONUS[s.bonus] << 4 |
     (s.hard ? 0 : 0x40) |
     (s.altNames ? 0 : 0x80);
 }
@@ -70,6 +75,12 @@ const toBcd = (n: number): number[] => {
  *  (IN0 / IN1: 0 up, 1 left, 2 right, 3 down). */
 const DIR_BIT = [1, 2, 8, 4];
 const COIN_FRAMES = 3, COIN_GAP = 3, START_FRAMES = 3;
+/** The start lamps' four states (bit 0 the 1P lamp, bit 1 the 2P lamp), each a frozen pair, so that the lamps read
+ *  every display frame make no new array. */
+const LAMPS: readonly (readonly [boolean, boolean])[] = [
+  Object.freeze([false, false] as const), Object.freeze([true, false] as const),
+  Object.freeze([false, true] as const), Object.freeze([true, true] as const),
+];
 /** Each game's SPEEDUP MOD setting. */
 const speedupKey = (kind: GameKind): 'speedupPac' | 'speedupMs' | 'speedupPlus' =>
   kind === 'mspac' ? 'speedupMs' : kind === 'pacplus' ? 'speedupPlus' : 'speedupPac';
@@ -261,12 +272,13 @@ export class PacMachine implements Machine {
   /** RACK TEST fitted: the board has the switch only then. */
   get rackFitted(): boolean { return this.settings.rackTest; }
   /** The 1P / 2P start lamps, latch 0x5004 / 0x5005 as the program writes them. */
-  get lamps(): readonly [boolean, boolean] { return [this.board.latch[4] === 1, this.board.latch[5] === 1]; }
-  /** Level state 0x4E04 in play: 3 = the maze is being played; 0x20-0x22 = an intermission. */
-  get levelState(): number { return this.board.mem[0x4e04]; }
-  /** Play proper: mode 3 with the maze running, not an intermission or the level-end and READY! steps. The death and
-   *  ghost buzz follow this, since Ms. Pac-Man's act 1 writes the death request for one frame. */
-  get inMaze(): boolean { return this.playing && this.levelState < 0x20; }
+  get lamps(): readonly [boolean, boolean] {
+    return LAMPS[(this.board.latch[4] === 1 ? 1 : 0) | (this.board.latch[5] === 1 ? 2 : 0)];
+  }
+  /** Play proper: mode 3 with the maze running, not an intermission or the level-end and READY! steps. Level state
+   *  0x4E04 in play: 3 = the maze is being played; 0x20-0x22 = an intermission. The death and ghost buzz follow this,
+   *  since Ms. Pac-Man's act 1 writes the death request for one frame. */
+  get inMaze(): boolean { return this.playing && this.board.mem[0x4e04] < 0x20; }
   /** The Pac-Man board's games have no name-entry screen or BEST-5 table. */
   readonly inNameEntry = false;
   readonly highTable: HighTable | null = null;

@@ -17,21 +17,16 @@
 // it (writes null) the frame's registers take effect at the frame's start, which sounds the same apart from the
 // voices' phases (test/refcheck/sound.mjs measures both).
 import type { SoundFrame, SoundSetup } from '../machine.ts';
+import { decodeWaves1m } from '../board/romset.ts';
 import { N15XX_ENABLED, N15XX_FRAME, N15XX_LOG, N15XX_LOGGED } from './n15xx-core.ts';
 
 /** The most writes one frame's log carries; a longer log is left out (the frame's registers still go). */
 export const N15XX_MAX_WRITES = 255;
 
 /** The setup for the 15XX from its waveform PROM (256 bytes: superpac.3m in Super Pac-Man, pap1-3.3m in Pac & Pal):
- *  8 waveforms of 32 samples, the low 4 bits of each byte. */
+ *  8 waveforms of 32 samples, the low 4 bits of each byte, laid out as the Pac-Man board's sound PROM. */
 export function n15xxSetup(prom: ArrayLike<number>): SoundSetup {
-  const waves: number[][] = [];
-  for (let w = 0; w < 8; w++) {
-    const wave: number[] = [];
-    for (let i = 0; i < 32; i++) wave.push(prom[w * 32 + i] & 15);
-    waves.push(wave);
-  }
-  return { kind: 'n15xx', waves };
+  return { kind: 'n15xx', waves: decodeWaves1m(prom) };
 }
 
 /** One logged write, as the board records it: (cycle << 16) | (offset << 8) | value, where cycle is the CPU cycles

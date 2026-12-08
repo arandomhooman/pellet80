@@ -1,5 +1,5 @@
 // The Super Pac-Man board as the app's Machine (src/mappy/machine.ts), with zero copyrighted bytes: the DIP switch
-// bytes of every setting against SPEC section 6, the score encodings and HUD digits, the game events from the request
+// bytes of every setting against MAME's, the score encodings and HUD digits, the game events from the request
 // bytes, and the machine itself on a few hand-written 6809 instructions (the switches it sets, the coin and start
 // pulses, booting and resets, the high score, lives, snapshots). test/lockstep/machine.ts checks the same machine on
 // the real programs. Run via `npm test`.
@@ -18,7 +18,7 @@ let fails = 0;
 const check = (ok: boolean, msg: string) => { if (!ok) { fails++; console.error('FAIL', msg); } };
 const hex = (n: number) => `0x${n.toString(16).padStart(2, '0')}`;
 
-// ---- the DIP switches: MAME's port bytes for every setting (SPEC 6.2, 6.3; a 0 bit is a switch on)
+// ---- the DIP switches: MAME's port bytes for every setting (DSW1 and DSW2; a 0 bit is a switch on)
 {
   const S = (o: Partial<Settings>): Settings => ({ ...DEFAULT_SETTINGS, ...o });
   const sp = superpacDips(DEFAULT_SETTINGS), pp = pacnpalDips(DEFAULT_SETTINGS);

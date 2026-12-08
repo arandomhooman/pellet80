@@ -17,11 +17,11 @@
 // record n (misc.bin byte 3, 0x00 normal, 0xFF flipped).
 //
 // Nothing from the ROMs or the dumps is written anywhere but --out. Exit code 0 when every screenshot matches.
-import { readFileSync, readdirSync, existsSync, statSync, openSync, readSync, closeSync, mkdirSync, writeFileSync }
-  from 'node:fs';
+import { readFileSync, readdirSync, existsSync, statSync, openSync, readSync, closeSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { inflateSync, deflateSync } from 'node:zlib';
+import { inflateSync } from 'node:zlib';
 import { unzip, crc32 } from '../../src/board/zip.ts';
+import { writePng } from '../e2e/png.mjs';
 import {
   decodeMappyGfx, MappyVideo, VIDEO_W, VIDEO_H, SPRITE_A, SPRITE_B, SPRITE_C, ATTR_BASE, videoRamOffset,
 } from '../../src/mappy/video.ts';
@@ -38,7 +38,7 @@ if (!ROMS || !DUMPS) {
   process.exit(2);
 }
 
-// ---- ROM chips, by size and CRC-32 (MAME -listxml, SPEC section 2) ---------------------------------------------------
+// ---- ROM chips, by size and CRC-32 (MAME -listxml) -------------------------------------------------------------------
 const CHIPS = {
   superpac: { chars: [0x1000, 0x91c5935c], sprites: [0x2000, 0x670a42f2], palette: [32, 0x9ce22c46],
     charLookup: [256, 0x1253c5c1], spriteLookup: [256, 0xd4d7026f] },
@@ -117,24 +117,6 @@ function readPng(file) {
   const rgb = new Uint8Array(w * h * 3);
   for (let i = 0; i < w * h; i++) { rgb[3 * i] = px[4 * i]; rgb[3 * i + 1] = px[4 * i + 1]; rgb[3 * i + 2] = px[4 * i + 2]; }
   return { w, h, rgb };
-}
-
-function writePng(file, w, h, rgb) {
-  const raw = Buffer.alloc(h * (w * 3 + 1));
-  for (let y = 0; y < h; y++) {
-    raw[y * (w * 3 + 1)] = 0;
-    Buffer.from(rgb.buffer, rgb.byteOffset + y * w * 3, w * 3).copy(raw, y * (w * 3 + 1) + 1);
-  }
-  const chunk = (kind, data) => {
-    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
-    const kd = Buffer.concat([Buffer.from(kind, 'latin1'), data]);
-    const c = Buffer.alloc(4); c.writeUInt32BE(crc32(kd) >>> 0);
-    return Buffer.concat([len, kd, c]);
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
-  writeFileSync(file, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr),
-    chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
 }
 
 // ---- dumps ------------------------------------------------------------------------------------------------------------

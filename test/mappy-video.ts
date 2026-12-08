@@ -5,8 +5,8 @@
 //
 // The expected behaviour is MAME 0.289's Super Pac-Man video (src/mame/namco/mappy_v.cpp and mappy.cpp, copyright
 // Nicola Salmoria; src/emu/drawgfx.cpp, dipalette.cpp, tilemap.cpp, copyright Aaron Giles and Nicola Salmoria;
-// src/emu/video/resnet.cpp, copyright Couriersud; all BSD-3-Clause), as SPEC section 7 describes it. Written for this
-// project; no MAME code is copied.
+// src/emu/video/resnet.cpp, copyright Couriersud; all BSD-3-Clause). Written for this project; no MAME code is
+// copied.
 import {
   decodeMappyGfx, decodePalette, resistorWeights, charPixel, spritePixel, videoRamOffset, textCode, MappyVideo,
   VIDEO_W, VIDEO_H, SPRITE_A, SPRITE_B, SPRITE_C, ATTR_BASE, PAUSE_TEXT, type MappyVideoRoms, type MappyGfx,
@@ -129,7 +129,7 @@ function randomRoms(): MappyVideoRoms {
   };
 }
 
-/** The picture by MAME's recipe (SPEC 7.7): a native 288 x 224 pen bitmap, a separate sprite layer that starts
+/** The picture by MAME's recipe: a native 288 x 224 pen bitmap, a separate sprite layer that starts
  *  empty, the five composition steps, then ROT90 and the palette. Slow and plain on purpose, and organised differently
  *  from the renderer: whole sprites are mirrored as one box, and everything is per native pixel. */
 function model(roms: MappyVideoRoms, gfx: MappyGfx, ram: Uint8Array, flip: boolean): Uint32Array {

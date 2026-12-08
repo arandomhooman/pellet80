@@ -88,10 +88,10 @@ export const ABLATIONS = {
   sprFlipY: 'sprite flip bit 1 ignored (MAME native flip Y, upright flip X)',
   penTransparent: 'sprite pen 0 transparent instead of the pens whose lookup entry is 0',
 };
-export const TILE_ABLATIONS = new Set(['tileFlip', 'colorMask']);
+const TILE_ABLATIONS = new Set(['tileFlip', 'colorMask']);
 
 /** The tilemap layer (TILEMAP_DRAW_OPAQUE; flip = TILEMAP_FLIPX | TILEMAP_FLIPY over the whole 288 x 224 map). */
-export function drawTiles(gfx, pal, ram, io, abl = {}) {
+function drawTiles(gfx, pal, ram, io, abl = {}) {
   const idx = new Uint8Array(NW * NH), src = new Uint8Array(NW * NH), pen = new Uint8Array(NW * NH);
   const row = new Uint8Array(NW * NH);
   const flip = ((io[48] >> 3) & 1) === 1 && !abl.tileFlip;

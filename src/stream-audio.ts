@@ -80,8 +80,6 @@ export class LiveSound {
     this.setMuted(this.muted);
   }
 
-  get rate(): number { return this.ctx?.sampleRate ?? 48000; }
-
   /** True when the worklet is ready, unmuted, and active (or mid-resume, so the first frames after unpause aren't
    *  dropped). */
   get streamActive(): boolean {
@@ -151,10 +149,7 @@ export class LiveSound {
    *  writes). */
   pushFrame(f: SoundFrame) {
     if (!this.streamActive) return;
-    switch (f.kind) {
-      case 'wsg': this.streamNode!.port.postMessage(f.regs); break;
-      case 'n15xx': this.streamNode!.port.postMessage(f.regs); break;
-    }
+    this.streamNode!.port.postMessage(f.regs);
   }
 
   /** Clear queued register frames and resampler history (game switch, reset, unmute). */

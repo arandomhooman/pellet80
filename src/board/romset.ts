@@ -31,8 +31,8 @@ export interface ChipSpec {
   readonly crc: number;
 }
 
-/** Standard MAME parent-set chip table (pacman.zip, mspacman.zip, pacplus.zip). Matched by size + CRC32 regardless of
- *  filename. */
+/** Standard MAME chip table of the six sets the app imports (pacman.zip, mspacman.zip, pacplus.zip; superpac.zip,
+ *  superpacm.zip, pacnpal.zip). Matched by size + CRC32 regardless of filename. */
 export const CHIP_SPECS: readonly ChipSpec[] = [
   { id: '6e', label: 'pacman.6e', size: 4096, crc: 0xc1e6ab10 },
   { id: '6f', label: 'pacman.6f', size: 4096, crc: 0x1a6fb2d4 },
@@ -360,8 +360,9 @@ export function decodeSprites5f(rom5f: Uint8Array): Record<string, string[]> {
   return out;
 }
 
-/** Sound PROM 82s126.1m (256 B) -> 8 waveforms x 32 four-bit samples. */
-export function decodeWaves1m(prom1m: Uint8Array): number[][] {
+/** Sound PROM 82s126.1m (256 B) -> 8 waveforms x 32 four-bit samples. The Super Pac-Man board's 15XX has its
+ *  waveforms in the same layout (src/mappy/sound.ts: n15xxSetup). */
+export function decodeWaves1m(prom1m: ArrayLike<number>): number[][] {
   const waves: number[][] = [];
   for (let w = 0; w < 8; w++) {
     const row: number[] = [];
@@ -432,7 +433,6 @@ export function buildGamePack(kind: PacGameKind, pool: ChipPool): GamePack {
 export interface ImportReport {
   addedChips: ChipId[];
   matchedChips: ChipId[];
-  readyBefore: GameKind[];
   readyAfter: GameKind[];
   unmatchedFiles: string[];
   errors: string[];
@@ -443,7 +443,6 @@ export async function importRomBuffers(
   pool: ChipPool,
   files: readonly { name: string; data: ArrayBuffer | Uint8Array }[],
 ): Promise<ImportReport> {
-  const readyBefore: GameKind[] = ALL_GAMES.filter((k) => isGameReady(k, pool));
   const added = new Set<ChipId>();
   const matched = new Set<ChipId>();
   const unmatchedFiles: string[] = [];
@@ -497,5 +496,5 @@ export async function importRomBuffers(
   }
 
   const readyAfter: GameKind[] = ALL_GAMES.filter((k) => isGameReady(k, pool));
-  return { addedChips: [...added], matchedChips: [...matched], readyBefore, readyAfter, unmatchedFiles, errors };
+  return { addedChips: [...added], matchedChips: [...matched], readyAfter, unmatchedFiles, errors };
 }

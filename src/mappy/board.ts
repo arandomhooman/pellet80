@@ -487,6 +487,13 @@ export interface MappyBoard {
   readonly probes: readonly [StepProbe, StepProbe] | null;
 }
 
+/** The start lamps' four states (bit 0 LED 0, bit 1 LED 1), each a frozen pair, so that the lamps read every display
+ *  frame make no new array. */
+const LAMPS: readonly (readonly [boolean, boolean])[] = [
+  Object.freeze([false, false] as const), Object.freeze([true, false] as const),
+  Object.freeze([false, true] as const), Object.freeze([true, true] as const),
+];
+
 // ---- snapshot helpers
 function unb64(s: string): Uint8Array {
   const bin = atob(s), out = new Uint8Array(bin.length);
@@ -1492,7 +1499,7 @@ export function createMappyBoard(game: MappyGame, roms: MappyRoms, opts: { probe
     get watchdog() { return watchdog; },
     get resets() { return resets; },
     get mux() { return mux; },
-    get lamps() { return [(lamps & 1) !== 0, (lamps & 2) !== 0] as const; },
+    get lamps() { return LAMPS[lamps & 3]; },
     get coinLockout() { return lockout === 1; },
     get frames() { return frames; },
     totalCycles: (cpu) => slots[cpu].base + slots[cpu].pos,

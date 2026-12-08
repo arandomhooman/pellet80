@@ -53,7 +53,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   coinage: '1c1c', lives: 3, bonus: 10000, hard: false, speedupPac: false, speedupMs: false, speedupPlus: false,
   altNames: false, cocktail: false, rackTest: false,
-  // the Super Pac-Man board's DIP switches as MAME sets them by default (its SPEC section 6)
+  // the Super Pac-Man board's DIP switches as MAME sets them by default
   spVersion: 'namco', spCoinage: '1c1c', spLives: 3, spBonus: 7, spRank: 0, spDemo: true,
   ppCoinage: '1c1c', ppLives: 3, ppBonus: 6, ppRank: 'a',
   saveHigh: true, resume: true,   // app options, ON by default (the user's choice; a board keeps neither)

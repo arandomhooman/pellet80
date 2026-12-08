@@ -242,7 +242,7 @@ function timing(sc) {
   let writes = 0, changing = 0, twiceDiff = 0, late = [], multiNibble = 0, interSamples = 0;
   let frame = -1, cnt = 0, fFirst = 0, fLast = 0;
   let seen = new Map();
-  let lastFreqWrite = [-1, -1, -1], freqChanges = [new Set(), new Set(), new Set()];
+  let freqChanges = [new Set(), new Set(), new Set()];
   const flush = () => {
     if (frame < 0) return;
     perFrame.set(cnt, (perFrame.get(cnt) ?? 0) + 1);

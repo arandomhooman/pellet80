@@ -1,4 +1,5 @@
-"""Generate Pellet80 launcher icons, SVG, README emblem, and black splash screens.
+"""Generate Pellet80's launcher icons (legacy and round PNGs, the adaptive icon's foreground VectorDrawable), the SVG
+and 512 px icons in assets/icons, and the Fastlane store icon.
 Run: python tools/make_icons.py
 
 Original geometric design (108x108 adaptive-icon canvas, 66 dp safe zone):
@@ -9,7 +10,7 @@ Original geometric design (108x108 adaptive-icon canvas, 66 dp safe zone):
 
 Pure Python (no PIL): supersampled anti-aliased PNGs + Android VectorDrawable + SVG.
 """
-import glob, math, os, struct, zlib
+import math, os, struct, zlib
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 RES = os.path.join(ROOT, 'android', 'app', 'src', 'main', 'res')
@@ -27,12 +28,6 @@ def in_rounded_rect(x, y, x0, y0, x1, y1, r):
     cx = min(max(x, x0 + r), x1 - r)
     cy = min(max(y, y0 + r), y1 - r)
     return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
-
-
-def in_ring_rect(x, y, x0, y0, x1, y1, r, thick):
-    return in_rounded_rect(x, y, x0, y0, x1, y1, r) and not in_rounded_rect(
-        x, y, x0 + thick, y0 + thick, x1 - thick, y1 - thick, max(0.5, r - thick)
-    )
 
 
 def in_circle(x, y, cx, cy, r):
@@ -224,8 +219,6 @@ if __name__ == '__main__':
         os.makedirs(folder, exist_ok=True)
         write_png(os.path.join(folder, 'ic_launcher.png'), s, legacy(s, False))
         write_png(os.path.join(folder, 'ic_launcher_round.png'), s, legacy(s, True))
-        fg = s * 108 // 48
-        write_png(os.path.join(folder, 'ic_launcher_foreground.png'), fg, render(fg, lambda p, fg=fg: p * 108 / fg))
     icons_dir = os.path.join(ROOT, 'assets', 'icons')
     os.makedirs(icons_dir, exist_ok=True)
     with open(os.path.join(icons_dir, 'pellet80-icon.svg'), 'w', newline='\n') as f:

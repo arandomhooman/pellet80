@@ -42,15 +42,14 @@
 //
 // It prints one line per scenario and ends with PAC VIDEO REFCHECK OK (exit 0) when every screenshot matches
 // exactly, or PAC VIDEO REFCHECK FAILED (exit 1). Wrong arguments exit 2. It writes nothing except into --out.
-import { readFileSync, readdirSync, existsSync, statSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, statSync, mkdirSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { deflateSync } from 'node:zlib';
 import http from 'node:http';
 import { unzip, crc32 } from '../../src/board/zip.ts';
 import { launchChrome, DEFAULT_CHROME } from '../e2e/lib.mjs';
-import { readPng } from '../e2e/png.mjs';
+import { readPng, writePng } from '../e2e/png.mjs';
 import * as M from './pac-video-model.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -92,22 +91,7 @@ async function modelOf(set) {
   return m;
 }
 
-// ---- PNG out --------------------------------------------------------------------------------------------------------
-function writePng(file, w, h, rgb) {
-  const raw = Buffer.alloc(h * (w * 3 + 1));
-  for (let y = 0; y < h; y++) Buffer.from(rgb.buffer, rgb.byteOffset + y * w * 3, w * 3).copy(raw, y * (w * 3 + 1) + 1);
-  const chunk = (kind, data) => {
-    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
-    const kd = Buffer.concat([Buffer.from(kind, 'latin1'), data]);
-    const c = Buffer.alloc(4); c.writeUInt32BE(crc32(kd) >>> 0);
-    return Buffer.concat([len, kd, c]);
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
-  writeFileSync(file, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr),
-    chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
-}
-
+// ---- PNG in --------------------------------------------------------------------------------------------------------
 function mameRgb(file) {
   const p = readPng(readFileSync(file));
   const rgb = new Uint8Array(p.width * p.height * 3);

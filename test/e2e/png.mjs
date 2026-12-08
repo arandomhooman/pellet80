@@ -1,6 +1,25 @@
-// A small PNG reader for screenshots (Chrome's, an emulator's): 8-bit RGB or RGBA, not interlaced. Node's zlib only.
+// A small PNG reader for screenshots (Chrome's, an emulator's): 8-bit RGB or RGBA, not interlaced; and a writer of
+// 8-bit RGB pictures for the reference checks' side-by-side images. Node's zlib and the app's CRC-32.
 // readPng(buffer) -> { width, height, rgba: Uint8Array } with 4 bytes per pixel.
-import { inflateSync } from 'node:zlib';
+// writePng(file, w, h, rgb): rgb has 3 bytes per pixel, rows top first.
+import { writeFileSync } from 'node:fs';
+import { deflateSync, inflateSync } from 'node:zlib';
+import { crc32 } from '../../src/board/zip.ts';
+
+export function writePng(file, w, h, rgb) {
+  const raw = Buffer.alloc(h * (w * 3 + 1));
+  for (let y = 0; y < h; y++) Buffer.from(rgb.buffer, rgb.byteOffset + y * w * 3, w * 3).copy(raw, y * (w * 3 + 1) + 1);
+  const chunk = (kind, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const kd = Buffer.concat([Buffer.from(kind, 'latin1'), data]);
+    const c = Buffer.alloc(4); c.writeUInt32BE(crc32(kd) >>> 0);
+    return Buffer.concat([len, kd, c]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  writeFileSync(file, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+}
 
 export function readPng(buf) {
   if (buf.readUInt32BE(0) !== 0x89504e47) throw new Error('not a PNG');

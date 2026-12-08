@@ -633,7 +633,7 @@ function coinageChecks(set: string, kind: MappyKind, pool: ChipPool, base: Setti
 
 // =====================================================================================================================
 // 6c. RACK TEST and SKIP: Super Pac-Man's freeze switch, worked by the machine; MAME's recordings <set>-rack were made
-// from the switch changes the machine makes (ref/out/E3/genrack.mjs), and are replayed here with the app's taps
+// from the switch changes the machine makes, and are replayed here with the app's taps
 const freezeClosed = (m: MappyMachine) => (m.board.inputs.dsw1 & 0x80) === 0;
 /** Tap SKIP as the app does (the rack switch held 6 frames), then run until the skip is over (at most `max` frames);
  *  the frames it took and the game events seen meanwhile, or -1 frames when it never started or never ended. */

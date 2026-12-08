@@ -301,7 +301,7 @@ export function skipBoot() {
     ensureLoop();
     return;
   }
-  for (let k = 0; k < 1200 && !m.settled; k++) {
+  for (let k = 0; k < HIDDEN_FRAMES && !m.settled; k++) {
     m.service = session.serviceSwitch;
     m.frame();
   }

@@ -22,11 +22,16 @@ import { N15XX_MAX_WRITES, n15xxFrame, n15xxSetup, n15xxWrite } from './sound.ts
 import { decodeMappyGfx, MappyVideo, type MappyFont } from './video.ts';
 import { MappyScreen } from './video-canvas.ts';
 
-// ---- the DIP switches, as MAME's port bytes (a 0 bit is a switch on; SPEC section 6)
+// ---- the DIP switches, as MAME's port bytes (a 0 bit is a switch on)
 /** Coin A's switch values (both games): all eight, 3 coins 1 credit ... 1 coin 1 credit. */
 const COIN_A: Record<MappyCoinage, number> = {
   '3c1c': 0, '2c3c': 1, '2c1c': 2, '1c7c': 3, '1c6c': 4, '1c3c': 5, '1c2c': 6, '1c1c': 7,
 };
+/** The lives switches, by LIVES: Super Pac-Man's DSW2 bits 6-7, Pac & Pal's DSW1 bits 6-7. */
+const SP_LIVES = { 5: 0x00, 2: 0x40, 1: 0x80, 3: 0xc0 } as const;
+const PP_LIVES = { 5: 0x00, 3: 0x40, 2: 0x80, 1: 0xc0 } as const;
+/** Pac & Pal's rank switches (DSW2 bits 2-3), by DIFFICULTY. */
+const PP_RANK = { a: 0x0c, b: 0x08, c: 0x04, d: 0x00 } as const;
 
 /** Super Pac-Man's DSW1 and DSW2. DSW1: bits 0-3 the rank (RANK n is 15 - n), bits 4-5 coin B (1 coin 1 credit: the
  *  app has one coin slot), bit 6 demo sounds (1 on), bit 7 freeze (1 off; `freeze` closes it). DSW2: bits 0-2 coin
@@ -34,7 +39,7 @@ const COIN_A: Record<MappyCoinage, number> = {
 export function superpacDips(s: Settings, freeze = false): { dsw1: number; dsw2: number } {
   return {
     dsw1: (15 - s.spRank) | 0x30 | (s.spDemo ? 0x40 : 0) | (freeze ? 0 : 0x80),
-    dsw2: COIN_A[s.spCoinage] | (s.spBonus << 3) | ({ 5: 0x00, 2: 0x40, 1: 0x80, 3: 0xc0 } as const)[s.spLives],
+    dsw2: COIN_A[s.spCoinage] | (s.spBonus << 3) | SP_LIVES[s.spLives],
   };
 }
 
@@ -42,8 +47,8 @@ export function superpacDips(s: Settings, freeze = false): { dsw1: number; dsw2:
  *  (1 coin 1 credit), bits 2-3 the rank (A 0x0C ... D 0x00), bits 4-7 unread (off). */
 export function pacnpalDips(s: Settings): { dsw1: number; dsw2: number } {
   return {
-    dsw1: COIN_A[s.ppCoinage] | (s.ppBonus << 3) | ({ 5: 0x00, 3: 0x40, 2: 0x80, 1: 0xc0 } as const)[s.ppLives],
-    dsw2: 0xf0 | ({ a: 0x0c, b: 0x08, c: 0x04, d: 0x00 } as const)[s.ppRank] | 0x03,
+    dsw1: COIN_A[s.ppCoinage] | (s.ppBonus << 3) | PP_LIVES[s.ppLives],
+    dsw2: 0xf0 | PP_RANK[s.ppRank] | 0x03,
   };
 }
 
@@ -311,6 +316,9 @@ export class MappyEvents {
   /** Super Pac-Man: power and super pellets left (0x1091). Pac & Pal: the power mode bits (0x1110). */
   private powerOf(ram: Uint8Array): number { return ram[this.pacnpal ? 0x1110 : 0x1091]; }
 
+  /** Request byte `i` (0x40 + i in shared RAM; -1: the game has none) has risen from 0 since the last frame. */
+  private rose(snd: Uint8Array, i: number): boolean { return i >= 0 && snd[0x40 + i] !== 0 && this.req[i] === 0; }
+
   /** A saved game was put back: take what is under way in it as seen. */
   sync(ram: Uint8Array, snd: Uint8Array) {
     this.req.set(snd.subarray(0x40, 0x60));
@@ -320,17 +328,17 @@ export class MappyEvents {
   /** Call once after each frame. Events count only while the maze is played (the attract demo makes the same
    *  sounds); the remembered values follow the RAM either way. */
   update(ram: Uint8Array, snd: Uint8Array, inMaze: boolean): readonly GameEvent[] {
-    const rose = (i: number) => i >= 0 && snd[0x40 + i] !== 0 && this.req[i] === 0;
     const m = this.map;
-    const died = rose(m.death), extra = rose(m.extraLife), ghost = rose(m.ghostEaten);
-    let fruit = m.fruit.some(rose);
+    const died = this.rose(snd, m.death), extra = this.rose(snd, m.extraLife), ghost = this.rose(snd, m.ghostEaten);
+    let fruit = false;
+    for (let k = 0; k < m.fruit.length && !fruit; k++) fruit = this.rose(snd, m.fruit[k]);
     const power = this.powerOf(ram);
     // Super Pac-Man: one fewer power or super pellet (a new round refills them; a skipped round empties them at once).
     // Pac & Pal: the power mode starts (bit 0), from a special item; its high-item sound 0x4045 is a bonus item
     // unless it starts the power mode.
     const powered = this.pacnpal ? (power & 1) !== 0 && (this.power & 1) === 0 : power === this.power - 1;
-    if (this.pacnpal && rose(0x05) && !powered) fruit = true;
-    this.req.set(snd.subarray(0x40, 0x60));
+    if (this.pacnpal && this.rose(snd, 0x05) && !powered) fruit = true;
+    for (let i = 0; i < 0x20; i++) this.req[i] = snd[0x40 + i];
     this.power = power;
     if (!inMaze || !(died || extra || powered || ghost || fruit)) return NONE;
     const events: GameEvent[] = [];

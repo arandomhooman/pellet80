@@ -98,20 +98,26 @@ export function showLamps() {
   p2Btn.classList.toggle('lamp', !!lamps?.[1]);
 }
 
-/** The board status the bar was last drawn for. */
-let shownStatus = '';
+/** The board status the bar was last drawn for (shownKind null: none yet, or forgotten). */
+let shownKind: string | null = null;
+let shownBooted = false, shownInGame = false, shownPaused = false, shownCredits = 0, shownService = false;
 
 /** Polled every display frame: the program changes credits, mode and boot state on its own, and the bar follows. */
 export function syncUiIfStatusChanged(m: Machine) {
-  const status =
-    `${m.kind}|${m.booted}|${m.inGame}|${session.paused}|${m.credits}|${session.serviceSwitch}`;
-  if (status !== shownStatus) {
-    shownStatus = status;
-    syncUi();
-  }
+  const kind = m.kind, booted = m.booted, inGame = m.inGame, paused = session.paused, credits = m.credits;
+  const service = session.serviceSwitch;
+  if (kind === shownKind && booted === shownBooted && inGame === shownInGame && paused === shownPaused &&
+      credits === shownCredits && service === shownService) return;
+  shownKind = kind;
+  shownBooted = booted;
+  shownInGame = inGame;
+  shownPaused = paused;
+  shownCredits = credits;
+  shownService = service;
+  syncUi();
 }
 
 /** Another board was powered on: sync the bar on its first frame whatever its status. */
 export function forgetShownStatus() {
-  shownStatus = '';
+  shownKind = null;
 }

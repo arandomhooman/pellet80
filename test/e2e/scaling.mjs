@@ -14,7 +14,7 @@
 //   and is a multiple of k long;
 // - with SCREEN EFFECT CRT, the shader's canvas has the same box and backing size.
 // Writes <out>/scaling.json and the screenshots (they show ROM graphics: keep --out out of the repo).
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { launchChrome, serve, Page } from './lib.mjs';
@@ -109,7 +109,6 @@ try {
         const t = await p.eval(TRUTH);
         const file = path.join(out, `${c.name}-${game}-whole.png`);
         await p.screenshot(file);
-        const { readFileSync } = await import('node:fs');
         const img = readPng(readFileSync(file));
         const k = t.k, x0 = Math.round(box.x), y0 = Math.round(box.y);
         const blocks = blockCheck(img, x0, y0, k, new Uint8Array(Buffer.from(t.truth, 'base64')));

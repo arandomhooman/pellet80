@@ -39,7 +39,7 @@ import { PerformanceObserver } from 'node:perf_hooks';
 import { unzip } from '../../src/board/zip.ts';
 import { N15xxSynthCore, N15XX_GAIN } from '../../src/mappy/n15xx-core.ts';
 import { n15xxWords, n15xxWrite } from '../../src/mappy/sound.ts';
-import { WsgSynthCore } from '../../src/board/worklet-core.ts';
+import { WsgSynthCore, WSG_ENABLED } from '../../src/board/worklet-core.ts';
 import { PacMachine } from '../../src/board/machine.ts';
 import { buildGamePack, importRomBuffers, isGameReady } from '../../src/board/romset.ts';
 import { DEFAULT_SETTINGS } from '../../src/settings.ts';
@@ -363,7 +363,7 @@ function modelFrames(prom, sc, at, ac) {
  *  sounding one's may lag the record by the samples MAME had not generated yet (an exact multiple of its frequency).
  *  A voice with a volume when sound enable changes moved for a number of samples the log cannot give (enabledAt): its
  *  counter checks are skipped until MAME shows it silent, and then the model takes MAME's counter once (a resync). */
-function checkCounters(sc, prom) {
+function checkCounters(sc) {
   // rerun the timed model, keeping the counters at each record's time
   const writes = sc.log.writes;
   const order = writes.map((w, i) => [(BigInt(w.frame) * T_AS + w.as) * BigInt(RATE) / 1000000000000000000n, i]);
@@ -737,7 +737,10 @@ function perf(sc, waves, logs, pacFrames, pacWaves) {
     await run('15XX, all 8 voices sounding', () => new N15xxSynthCore(OUT_RATE, 4, 9, waves), [all8]);
     await run('15XX at raw 192 kHz, all 8 voices', () => new N15xxSynthCore(OUT_RATE, 4, 9, waves, { rawRate: 192000 }), [all8]);
     if (pacFrames) {
-      const loud = pacFrames.filter((f) => f[3] || f[4] || f[5]);
+      // sound enabled at the frame's end and a voice with a volume: registers 0x15, 0x1A and 0x1F, in word 3 bits
+      // 20-23 and word 4 bits 8-11 and 28-31 (src/board/worklet-core.ts: WsgFrame)
+      const loud = pacFrames.filter((f) => (f[0] & WSG_ENABLED) !== 0 &&
+        (((f[3] >>> 20) & 15) | ((f[4] >>> 8) & 15) | ((f[4] >>> 28) & 15)) !== 0);
       await run(`WSG, Pac-Man frames with sound (${loud.length})`, () => new WsgSynthCore(OUT_RATE, 4, 9, pacWaves), loud);
     }
   })();
@@ -816,7 +819,7 @@ for (const dir of scenarios) {
       say(`  best: updates of ${best.chunk}: ${best.eq} of ${n} equal, max |diff| ${best.maxd}, signal/error ${dbTxt(best.ser)} -> `
         + `${gate(best.ser >= GATE.wav48Ser, `${sc.name}: WAV48 lofi model`)} (at least ${GATE.wav48Ser} dB)`);
     }
-    const cc = checkCounters(sc, prom);
+    const cc = checkCounters(sc);
     row.counters = cc;
     say(`  MAME's voice counters per record (misc.bin): ${cc.ok} of ${cc.ok + cc.bad} as the model has them `
       + `(sounding voices lag by up to ${cc.lagMax} samples, MAME's stream not yet updated) -> `

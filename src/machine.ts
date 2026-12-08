@@ -1,7 +1,8 @@
 // The app's one view of a running cabinet: a game's program on its emulated board. The app (src/app, src/main.ts)
 // powers it on, runs it one video frame at a time, sets its switches, reads its status, draws its picture, feeds its
 // sound to the sound driver and buzzes for its game events, all through the Machine interface below. Each board
-// implements it (the Pac-Man board: PacMachine in src/board/machine.ts), and src/games.ts makes the machine for a game.
+// implements it (the Pac-Man board: PacMachine in src/board/machine.ts; the Super Pac-Man board: MappyMachine in
+// src/mappy/machine.ts), and src/games.ts makes the machine for a game.
 // Board-neutral, with no runtime imports, so the boards and the app can both use it.
 import type { ChipPool } from './board/romset.ts';
 import type { WsgFrame, WsgRegTuple } from './board/worklet-core.ts';
