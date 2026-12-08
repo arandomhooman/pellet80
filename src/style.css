@@ -202,6 +202,15 @@ body.land.nopad.hasfire #pad { display: grid; }
 #dip .val { min-width: min(140px, 34vw); min-height: 44px; }
 #dip .help, #roms .help { font-size: min(9px, 2.3vw); line-height: 1.8; color: #47b8ff; margin: -2px 0 14px; }
 #dip .help[hidden] { display: none; }
+/* a value picked from a list (Super Pac-Man's DIFFICULTY): the list opens under the row, one wide button per value,
+   the value in use filled in */
+#dip .val.open { border-color: #ffff00; color: #ffff00; }
+#dip .choices { list-style: none; margin: 0 0 14px; padding: 0; }
+#dip .choices li { margin: 0 0 6px; }
+#dip .choices .group { color: #ffff00; margin: 14px 0 2px; }
+#dip .choices .about { font-size: min(9px, 2.3vw); color: #47b8ff; margin: 0 0 8px; }
+#dip .choices .choice { width: 100%; min-height: 44px; text-align: left; }
+#dip .choices .choice.on { background: #dedeff; border-color: #dedeff; color: #000; }
 #dip .note, #roms .note { font-size: min(9px, 2.3vw); line-height: 1.7; color: #ffb8de; margin: 20px 0 0; }
 /* SETTINGS over a paused game: the note under the title, and the rows that wait for the title screen */
 #dip .note.paused { margin: 0 0 4px; }

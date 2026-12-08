@@ -6,10 +6,11 @@ import { byoHelpEl, pickerEl, romsEl, settingsEl } from './dom.ts';
 import { setByoHelp, showPicker } from './picker.ts';
 import { closeRoms } from './roms.ts';
 import { saveGame, saveHigh } from './saves.ts';
-import { closeSettings } from './settings-screen.ts';
+import { closeSettings, closeSettingsList } from './settings-screen.ts';
 import { releaseHeld, session, sound, uiState } from './state.ts';
 
-/** Back closes the topmost thing: MANAGE ROMS, the picker's help, SETTINGS; from a title screen or the power-on
+/** Back closes the topmost thing: MANAGE ROMS, the picker's help, a list of values open on SETTINGS, SETTINGS; from a
+ *  title screen or the power-on
  *  self-test it goes to the game picker; in play it pauses. Returns false when there is nothing left to close (the
  *  picker itself, a paused game, test mode), and MainActivity sends the app to the background. */
 export function handleBack(): boolean {
@@ -26,7 +27,7 @@ export function handleBack(): boolean {
   }
   switch (backAction(uiState(), !settingsEl.hidden)) {
     case 'close':
-      closeSettings();
+      if (!closeSettingsList()) closeSettings();
       return true;
     case 'pause':
       setPaused(true);

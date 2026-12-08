@@ -106,11 +106,23 @@ export const LABELS = {
   },
   spVersion: { namco: 'NAMCO', midway: 'MIDWAY' },
   spRank: [
-    'RANK 0 NORMAL', 'RANK 1 EASIEST', 'RANK 2', 'RANK 3', 'RANK 4', 'RANK 5', 'RANK 6 MEDIUM', 'RANK 7', 'RANK 8',
-    'RANK 9', 'RANK A', 'RANK B HARDEST', 'RANK C EASY AUTO', 'RANK D AUTO', 'RANK E AUTO', 'RANK F HARD AUTO',
+    'RANK 0 NORMAL', 'RANK 1 EASIEST', 'RANK 2', 'RANK 3', 'RANK 4', 'RANK 5', 'RANK 6 MEDIUM', 'RANK 7',
+    'RANK 8 DEFAULT', 'RANK 9', 'RANK A', 'RANK B HARDEST', 'RANK C EASY AUTO', 'RANK D AUTO', 'RANK E AUTO',
+    'RANK F HARD AUTO',
   ],
   ppRank: { a: 'RANK A', b: 'RANK B', c: 'RANK C', d: 'RANK D' },
 } as const;
+/** One group of a list of values: its heading, a line about its values, and the values. */
+export interface ChoiceGroup<V> { heading: string; about: string; values: readonly V[] }
+/** The settings picked from a list instead of stepped through, for a switch with too many positions to tap through: a
+ *  tap on the value opens the list under the row. The groups come in screen order and hold every option once.
+ *  Super Pac-Man's ranks are MAME's names for the 16 positions of the board's four difficulty switches. */
+export const CHOICES: { readonly [K in keyof Settings]?: readonly ChoiceGroup<Settings[K]>[] } = {
+  spRank: [
+    { heading: 'SET RANKS', about: 'The game stays at the rank you pick.', values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] },
+    { heading: 'AUTO RANKS', about: 'The game changes the difficulty itself as you play.', values: [12, 13, 14, 15] },
+  ],
+};
 /** What each BONUS LIFE switch setting (0-7) gives, by game, with LIVES at 1, 2 or 3 and with LIVES at 5 (the board
  *  reads the same switches differently then; MAME's names). "+100K" is another extra life every 100,000 points after
  *  the last one listed. */
@@ -256,8 +268,10 @@ export const ROWS: readonly Row[] = [
   },
   {
     key: 'spRank', label: 'DIFFICULTY', section: 'game', games: ['superpac'],
-    help: 'The board\'s difficulty rank, as its service screen names it. RANK 0 is the normal setting, RANK 1 the ' +
-      'easiest and RANK B the hardest; C to F are the automatic ranks.',
+    help: 'How hard the game plays. Tap the value to pick a rank from the list. RANK 1 is the easiest and RANK B ' +
+      'the hardest, and the ranks between them climb from one to the other. RANK 0 NORMAL is the standard level, ' +
+      'where this app starts. RANK 8 DEFAULT is the one the cabinets left the factory with. On the four AUTO ranks ' +
+      'the game changes the difficulty itself as you play. RANK C is the easiest of those and RANK F the hardest.',
   },
   {
     key: 'ppCoinage', label: 'COINAGE', section: 'game', games: ['pacnpal'],
@@ -275,8 +289,8 @@ export const ROWS: readonly Row[] = [
   },
   {
     key: 'ppRank', label: 'DIFFICULTY', section: 'game', games: ['pacnpal'],
-    help: 'The board\'s difficulty rank, as its service screen names it, from RANK A to RANK D. RANK A is the ' +
-      'factory setting.',
+    help: 'How hard the game plays. There are four ranks, RANK A to RANK D, and the game stays at the one you ' +
+      'pick. RANK A is the factory setting. On Namco\'s boards of this time A is the easiest rank and D the hardest.',
   },
   {
     key: 'cocktail', label: '2P ORIENTATION', section: 'all', games: ALL_GAMES,

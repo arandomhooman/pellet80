@@ -3,7 +3,7 @@
 // only the app's own options can change (src/settings.ts: IN_GAME); the other rows show their values, locked.
 import {
   isLatched, lockedInGame, markPadExplicit, nextValue, noteShown, noteText, saveSettings, screenBlocks, valueLabel,
-  NOTE_IN_GAME, type Heading, type Row, type Settings,
+  CHOICES, NOTE_IN_GAME, type ChoiceGroup, type Heading, type Row, type Settings,
 } from '../settings.ts';
 import { barMode, Confirm } from '../ui.ts';
 import { BUZZ } from '../haptics.ts';
@@ -63,9 +63,67 @@ function blockHeading(heading: Heading) {
   return h;
 }
 
-/** A setting's row: a tap on the value steps to the next one. The * marks a switch the running game reads only at
- *  a reset. Over a paused game a row that must wait for the title screen shows its value but takes no tap. */
-function settingRow(row: Row, kind: GameKind | null) {
+/** Closes the list of values a row has open (one at a time). Null while none is open. */
+let closeOpenList: (() => void) | null = null;
+
+/** Close the open list of values. False when none is open. Back closes it before it closes the screen. */
+export function closeSettingsList(): boolean {
+  if (!closeOpenList) return false;
+  closeOpenList();
+  return true;
+}
+
+/** The click on the value button of a row whose value is picked from a list (src/settings.ts: CHOICES): it opens the
+ *  list under the row and its help, and closes it again. A tap on a value takes it and closes the list. The list is
+ *  on the page only while it is open. */
+function listToggle<K extends keyof Settings>(
+  key: K, groups: readonly ChoiceGroup<Settings[K]>[], value: HTMLButtonElement, help: HTMLElement,
+) {
+  let list: HTMLUListElement | null = null;
+  value.setAttribute('aria-haspopup', 'true');
+  value.setAttribute('aria-expanded', 'false');
+  const close = () => {
+    list?.remove();
+    list = null;
+    value.setAttribute('aria-expanded', 'false');
+    value.classList.remove('open');
+    if (closeOpenList === close) closeOpenList = null;
+  };
+  const open = () => {
+    closeOpenList?.();
+    const ul = make('ul', 'choices');
+    ul.id = `list-${key}`;
+    for (const group of groups) {
+      ul.append(make('li', 'group', group.heading), make('li', 'about', group.about));
+      for (const v of group.values) {
+        const item = make('li'), pick = make('button', 'choice', valueLabel(key, v, settings));
+        const chosen = settings[key] === v;
+        pick.classList.toggle('on', chosen);
+        pick.setAttribute('aria-pressed', String(chosen));
+        pick.addEventListener('click', () => {
+          setSetting(key, v);
+          for (const redraw of redraws) redraw();
+          close();
+          value.focus();
+        });
+        item.append(pick);
+        ul.append(item);
+      }
+    }
+    help.after(ul);
+    list = ul;
+    value.setAttribute('aria-controls', ul.id);
+    value.setAttribute('aria-expanded', 'true');
+    value.classList.add('open');
+    closeOpenList = close;
+  };
+  return () => { if (list) close(); else open(); };
+}
+
+/** A setting's row: a tap on the value steps to the next one, or opens the list of values for a setting picked from
+ *  a list. The * marks a switch the running game reads only at a reset. Over a paused game a row that must wait for
+ *  the title screen shows its value but takes no tap. */
+function settingRow<K extends keyof Settings>(row: Row & { key: K }, kind: GameKind | null) {
   const { line, help, value } = buildRow(
     row.label + (isLatched(row.key, kind) ? ' *' : ''),
     `About ${row.label}`,
@@ -76,11 +134,12 @@ function settingRow(row: Row, kind: GameKind | null) {
   value.disabled = locked;
   line.classList.toggle('locked', locked);
   const draw = () => { value.textContent = valueLabel(row.key, settings[row.key], settings); };
-  value.addEventListener('click', () => {
-    if (locked) return;
+  const groups = CHOICES[row.key] as readonly ChoiceGroup<Settings[K]>[] | undefined;
+  const tap = groups ? listToggle(row.key, groups, value, help) : () => {
     setSetting(row.key, nextValue(row.key, settings[row.key]));
     for (const redraw of redraws) redraw();
-  });
+  };
+  value.addEventListener('click', () => { if (!locked) tap(); });
   redraws.push(draw);
   draw();
   return [line, help];
@@ -154,6 +213,7 @@ export function openSettings() {
   settingsEl.replaceChildren(make('h1', '', 'SETTINGS'));
   if (inGame) settingsEl.append(make('p', 'note paused', NOTE_IN_GAME));
   redraws = [];
+  closeOpenList = null;
   const m = session.machine;
   // flat: headings, rows and help texts are all children of the screen, in order
   for (const block of screenBlocks(m)) {
@@ -178,6 +238,7 @@ export function openSettings() {
 
 export function closeSettings() {
   disarmHighReset();
+  closeSettingsList();
   settingsEl.hidden = true;
   applyScalingSetting();   // SCALING: the picture's new size, now that it shows again
   restartClock();

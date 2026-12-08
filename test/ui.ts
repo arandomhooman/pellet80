@@ -3,7 +3,8 @@
 // (src/highscore.ts).
 // Run via `npm test`.
 import {
-  DEFAULT_SETTINGS, IN_GAME, LATCHED, LIVE, OPTIONS, ROWS, SECTIONS, NOTE, NOTE_IN_GAME, NOTE_VERSION, isLatched, latch,
+  CHOICES, DEFAULT_SETTINGS, IN_GAME, LATCHED, LIVE, OPTIONS, ROWS, SECTIONS, NOTE, NOTE_IN_GAME, NOTE_VERSION,
+  isLatched, latch,
   lockedInGame, needsReset, pendingKeys, nextValue,
   noteShown, noteText, parseSettings, defaultPadForViewport, rowShown, screenBlocks, valueLabel, type Settings,
 } from '../src/settings.ts';
@@ -152,6 +153,36 @@ function rowFits(k: keyof Settings, value: string, w: number): boolean {
     valueLabel('ppBonus', DEFAULT_SETTINGS.ppBonus) === '20K, 70K, +70K', 'BONUS LIFE defaults are MAME\'s');
   check(valueLabel('spRank', 0) === 'RANK 0 NORMAL' && valueLabel('spRank', 11) === 'RANK B HARDEST' &&
     valueLabel('ppRank', 'a') === 'RANK A' && valueLabel('spDemo', true) === 'ON', 'DIFFICULTY and DEMO SOUNDS');
+  // MAME's names for the 16 positions of SW1:1-4 (mappy.cpp, superpac)
+  check(OPTIONS.spRank.map((v) => valueLabel('spRank', v)).join() === 'RANK 0 NORMAL,RANK 1 EASIEST,RANK 2,RANK 3,' +
+    'RANK 4,RANK 5,RANK 6 MEDIUM,RANK 7,RANK 8 DEFAULT,RANK 9,RANK A,RANK B HARDEST,RANK C EASY AUTO,RANK D AUTO,' +
+    'RANK E AUTO,RANK F HARD AUTO', 'Super Pac-Man\'s ranks carry MAME\'s names');
+  // Super Pac-Man's DIFFICULTY is picked from a list: the set ranks, then the auto ranks, every rank once
+  check(Object.keys(CHOICES).join() === 'spRank' &&
+    CHOICES.spRank!.map((g) => `${g.heading}:${g.values.join(' ')}`).join('|') ===
+      'SET RANKS:0 1 2 3 4 5 6 7 8 9 10 11|AUTO RANKS:12 13 14 15',
+  'DIFFICULTY (Super Pac-Man) is the one setting picked from a list, in two groups');
+  for (const k of Object.keys(CHOICES) as (keyof Settings)[]) {
+    const groups = CHOICES[k]!, listed = groups.flatMap((g) => [...g.values] as unknown[]);
+    check(listed.length === OPTIONS[k].length && (OPTIONS[k] as unknown[]).every((o) => listed.includes(o)),
+      `${k}: the list holds every option once`);
+    check(groups.every((g) => g.about.length > 20 && g.about.endsWith('.')), `${k}: every group of the list says what it is`);
+    // a list button is as wide as the screen less its 16 px padding each side; its text takes one em a character
+    // plus 2 x 10 px (src/style.css, #dip)
+    check(listed.every((o) => valueLabel(k, o as never).length * Math.min(10, 0.025 * 320) + 20 <= 320 - 32),
+      `${k}: every value fits its list button on a 320 px wide screen`);
+    check(/^How hard the game plays\. Tap the value to pick a rank from the list\./.test(ROWS.find((r) => r.key === k)!.help),
+      `${k}: the help says the value opens a list`);
+  }
+  {
+    const sp = ROWS.find((r) => r.key === 'spRank')!.help, pp = ROWS.find((r) => r.key === 'ppRank')!.help;
+    check(/RANK 1 is the easiest and RANK B the hardest/.test(sp) && /RANK 0 NORMAL is the standard level/.test(sp) &&
+      /RANK 8 DEFAULT is the one the cabinets left the factory with/.test(sp) &&
+      /On the four AUTO ranks the game changes the difficulty itself/.test(sp),
+    'Super Pac-Man DIFFICULTY help: the easiest, the hardest, NORMAL, DEFAULT and the AUTO ranks');
+    check(/four ranks, RANK A to RANK D/.test(pp) && /RANK A is the factory setting/.test(pp) &&
+      /A is the easiest rank and D the hardest/.test(pp), 'Pac & Pal DIFFICULTY help: four ranks, the factory one, the order');
+  }
   check(nextValue('volume', 100) === 75 && nextValue('volume', 25) === 100, 'VOLUME steps down from 100% and wraps');
   check(OPTIONS.crt.map((v) => valueLabel('crt', v)).join() === 'OFF,SCANLINES,CRT' &&
     nextValue('crt', 'off') === 'scanlines' && nextValue('crt', 'scanlines') === 'crt' && nextValue('crt', 'crt') === 'off',
