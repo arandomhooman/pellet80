@@ -357,3 +357,13 @@ body.land.nopad.hasfire #pad { display: grid; }
 #byoHelp .hl-plus { color: #39ff14; }
 #byoHelp .hl-super { color: #00ffff; }
 #byoHelp .hl-pal { color: #c8a2ff; }
+
+/* A gamepad or the arrow keys move a focus through the picker, SETTINGS and MANAGE ROMS (src/app/menu.ts): a white
+   ring a little way out from the control, clear of its border and fill, shown only while a pad or the keyboard is in
+   use (html.navfocus); a touch takes it away. The margin keeps a control scrolled into view clear of the screen's
+   edge. */
+html.navfocus #dip :focus, html.navfocus #roms :focus, html.navfocus #picker :focus {
+  outline: 3px solid #ffffff; outline-offset: 3px;
+}
+html:not(.navfocus) #dip :focus, html:not(.navfocus) #roms :focus, html:not(.navfocus) #picker :focus { outline: none; }
+#dip button, #roms button, #picker button { scroll-margin: 24px; }

@@ -15,13 +15,18 @@ export interface GamepadState {
   y: boolean;
   select: boolean;
   start: boolean;
+  /** The shoulder buttons L1 and R1 (standard buttons 4 and 5). */
+  l1: boolean;
+  r1: boolean;
 }
 
 const STICK_DEADZONE = 0.45;
 const pressed = (gp: GamepadLike, idx: number): boolean => !!gp.buttons[idx]?.pressed;
+const blankState = (): GamepadState =>
+  ({ dir: -1, a: false, b: false, x: false, y: false, select: false, start: false, l1: false, r1: false });
 
-/** Read a single standard gamepad snapshot (DOM-free for unit tests). D-pad takes priority over left analog stick. */
-export function readGamepad(gp: GamepadLike): GamepadState {
+/** Read one standard gamepad into `s`, which it returns. D-pad takes priority over left analog stick. */
+function readInto(gp: GamepadLike, s: GamepadState): GamepadState {
   let dir: Dir | -1 = -1;
   if (pressed(gp, 12)) dir = UP;
   else if (pressed(gp, 14)) dir = LEFT;
@@ -34,19 +39,27 @@ export function readGamepad(gp: GamepadLike): GamepadState {
       dir = mx > my ? (ax > 0 ? RIGHT : LEFT) : (ay > 0 ? DOWN : UP);
     }
   }
-  return {
-    dir,
-    a: pressed(gp, 0),
-    b: pressed(gp, 1),
-    x: pressed(gp, 2),
-    y: pressed(gp, 3),
-    select: pressed(gp, 8),
-    start: pressed(gp, 9),
-  };
+  s.dir = dir;
+  s.a = pressed(gp, 0);
+  s.b = pressed(gp, 1);
+  s.x = pressed(gp, 2);
+  s.y = pressed(gp, 3);
+  s.l1 = pressed(gp, 4);
+  s.r1 = pressed(gp, 5);
+  s.select = pressed(gp, 8);
+  s.start = pressed(gp, 9);
+  return s;
+}
+
+/** Read a single standard gamepad snapshot (DOM-free for unit tests). D-pad takes priority over left analog stick. */
+export function readGamepad(gp: GamepadLike): GamepadState {
+  return readInto(gp, blankState());
 }
 
 export interface GamepadHandlers {
   onDir: (d: Dir) => void;
+  /** The direction pressed on an earlier frame is still held: called on every frame until it changes. */
+  onDirHold?: (d: Dir) => void;
   onDirRelease?: () => void;
   onCoin?: () => void;
   onStart1?: () => void;
@@ -56,63 +69,115 @@ export interface GamepadHandlers {
   onPrimary?: () => void;
   onPrimaryRelease?: () => void;
   onBack?: () => void;
+  /** L1. */
+  onQuit?: () => void;
+  /** R1. */
+  onSettings?: () => void;
 }
 
-/** Poll connected Bluetooth / USB gamepads only while at least one gamepad is connected (zero overhead otherwise). */
+/** One frame after another of the connected gamepads, merged into one, and the handlers for what changed. It
+ *  allocates nothing per frame. DOM-free, so test/menu-nav.ts can feed it frames. */
+export class PadPoller {
+  private readonly h: GamepadHandlers;
+  /** One pad's buttons, read into this on each frame. */
+  private readonly s: GamepadState = blankState();
+  /** The merged state on the last frame. */
+  private dir: Dir | -1 = -1;
+  private a = false;
+  private b = false;
+  private x = false;
+  private y = false;
+  private select = false;
+  private start = false;
+  private l1 = false;
+  private r1 = false;
+
+  constructor(h: GamepadHandlers) {
+    this.h = h;
+  }
+
+  /** One frame of `pads`, as navigator.getGamepads() returns them. False when none is connected, after letting go
+   *  of what was held. */
+  step(pads: ArrayLike<GamepadLike | null | undefined> | null | undefined): boolean {
+    let found = false;
+    let dir: Dir | -1 = -1;
+    let a = false, b = false, x = false, y = false, select = false, start = false, l1 = false, r1 = false;
+    const n = pads ? pads.length : 0;
+    for (let i = 0; i < n; i++) {
+      const gp = pads![i];
+      if (!gp || !gp.connected) continue;
+      found = true;
+      const s = readInto(gp, this.s);
+      if (dir === -1 && s.dir !== -1) dir = s.dir;
+      a = a || s.a; b = b || s.b; x = x || s.x; y = y || s.y; select = select || s.select; start = start || s.start;
+      l1 = l1 || s.l1; r1 = r1 || s.r1;
+    }
+    if (!found) {
+      this.releaseAll();
+      return false;
+    }
+    const h = this.h;
+    if (dir !== this.dir) {
+      this.dir = dir;
+      if (dir !== -1) h.onDir(dir);
+      else h.onDirRelease?.();
+    } else if (dir !== -1) {
+      h.onDirHold?.(dir);
+    }
+    if ((select && !this.select) || (x && !this.x)) h.onCoin?.();
+    if (start && !this.start) h.onStart1?.();
+    else if (!start && this.start) h.onStart1Release?.();
+    if (y && !this.y) h.onStart2?.();
+    else if (!y && this.y) h.onStart2Release?.();
+    if (a && !this.a) h.onPrimary?.();
+    else if (!a && this.a) h.onPrimaryRelease?.();
+    if (b && !this.b) h.onBack?.();
+    if (l1 && !this.l1) h.onQuit?.();
+    if (r1 && !this.r1) h.onSettings?.();
+    this.a = a; this.b = b; this.x = x; this.y = y; this.select = select; this.start = start;
+    this.l1 = l1; this.r1 = r1;
+    return true;
+  }
+
+  /** Let go of what is held: the pads are gone or the page is hidden. */
+  releaseAll() {
+    const h = this.h;
+    if (this.dir !== -1) { this.dir = -1; h.onDirRelease?.(); }
+    if (this.start) h.onStart1Release?.();
+    if (this.y) h.onStart2Release?.();
+    if (this.a) h.onPrimaryRelease?.();
+    this.a = this.b = this.x = this.y = this.select = this.start = this.l1 = this.r1 = false;
+  }
+}
+
+/** Poll connected Bluetooth / USB gamepads only while at least one gamepad is connected (zero overhead otherwise).
+ *  The browser's getGamepads() returns a new list on each call; the polling itself allocates nothing per frame. */
 export function setupGamepad(h: GamepadHandlers) {
   if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
   let raf = 0;
-  let prevDir: Dir | -1 = -1;
-  let prev = { a: false, b: false, x: false, y: false, select: false, start: false };
+  const poller = new PadPoller(h);
 
-  const activePads = () => {
-    try { return Array.from(navigator.getGamepads()).filter((g): g is Gamepad => !!g && g.connected); }
-    catch { return []; }
+  const pads = () => {
+    try { return navigator.getGamepads(); }
+    catch { return null; }
   };
-
-  const releaseAll = () => {
-    if (prevDir !== -1) { prevDir = -1; h.onDirRelease?.(); }
-    if (prev.start) h.onStart1Release?.();
-    if (prev.y) h.onStart2Release?.();
-    if (prev.a) h.onPrimaryRelease?.();
-    prev = { a: false, b: false, x: false, y: false, select: false, start: false };
+  const anyPad = (): boolean => {
+    const list = pads();
+    const n = list ? list.length : 0;
+    for (let i = 0; i < n; i++) if (list![i]?.connected) return true;
+    return false;
   };
 
   const step = () => {
     raf = 0;
-    const pads = activePads();
-    if (!pads.length) {
-      releaseAll();
-      return;
-    }
-    let dir: Dir | -1 = -1;
-    let a = false, b = false, x = false, y = false, select = false, start = false;
-    for (const gp of pads) {
-      const s = readGamepad(gp);
-      if (dir === -1 && s.dir !== -1) dir = s.dir;
-      a = a || s.a; b = b || s.b; x = x || s.x; y = y || s.y; select = select || s.select; start = start || s.start;
-    }
-    if (dir !== prevDir) {
-      prevDir = dir;
-      if (dir !== -1) h.onDir(dir);
-      else h.onDirRelease?.();
-    }
-    if ((select && !prev.select) || (x && !prev.x)) h.onCoin?.();
-    if (start && !prev.start) h.onStart1?.();
-    else if (!start && prev.start) h.onStart1Release?.();
-    if (y && !prev.y) h.onStart2?.();
-    else if (!y && prev.y) h.onStart2Release?.();
-    if (a && !prev.a) h.onPrimary?.();
-    else if (!a && prev.a) h.onPrimaryRelease?.();
-    if (b && !prev.b) h.onBack?.();
-    prev = { a, b, x, y, select, start };
-    raf = requestAnimationFrame(step);
+    if (poller.step(pads())) raf = requestAnimationFrame(step);
   };
 
-  const startLoop = () => { if (!raf && activePads().length) raf = requestAnimationFrame(step); };
+  const startLoop = () => { if (!raf && anyPad()) raf = requestAnimationFrame(step); };
+  const releaseAll = () => poller.releaseAll();
   addEventListener('gamepadconnected', startLoop);
   addEventListener('gamepaddisconnected', () => {
-    if (!activePads().length) {
+    if (!anyPad()) {
       if (raf) { cancelAnimationFrame(raf); raf = 0; }
       releaseAll();
     }
@@ -128,21 +193,36 @@ export function setupGamepad(h: GamepadHandlers) {
  *  the page outside the controls (`fromKey` false) and the Enter and Space keys (`fromKey` true). `swipeThreshold` is
  *  how far (CSS px) a finger must move before it counts as a swipe (SWIPE SENSITIVITY), read at every move. Returns a
  *  function that lets go of a swipe or D-pad press under way, for when its pointer's release will not come (each
- *  follows one pointer and takes no other press until it ends). */
+ *  follows one pointer and takes no other press until it ends). While a screen covers the game, the arrow keys go to
+ *  `menu.dir` instead, and Enter or Space with no control focused to `menu.press`; on a focused control the browser
+ *  presses it. */
 export function setupInput(
   onDir: (d: Dir) => void,
   onTap: (fromKey: boolean) => void,
   swipeThreshold: () => number = () => 14,
   onPadHold?: (d: Dir | -1) => void,
+  menu?: { dir: (d: Dir) => void; press: () => void },
 ): () => void {
   // W, A, S, D in both cases, so that Caps Lock or Shift does not stop the steering
   const keys: Record<string, Dir> = {
     ArrowUp: UP, ArrowLeft: LEFT, ArrowDown: DOWN, ArrowRight: RIGHT,
     w: UP, a: LEFT, s: DOWN, d: RIGHT, W: UP, A: LEFT, S: DOWN, D: RIGHT,
   };
+  const arrows: Record<string, Dir> = { ArrowUp: UP, ArrowLeft: LEFT, ArrowDown: DOWN, ArrowRight: RIGHT };
   const modalOpen = () => !!document.querySelector('#dip:not([hidden]), #roms:not([hidden]), #picker:not([hidden])');
   addEventListener('keydown', (e) => {
-    if (modalOpen()) return;
+    if (modalOpen()) {
+      if (!menu) return;
+      if (e.key in arrows) {
+        menu.dir(arrows[e.key]);
+        e.preventDefault();   // the focus moves, and scrolls the screen as far as it needs
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        // a held Enter would press the focused control again with each repeat, and confirm a two-step button
+        if (e.repeat) e.preventDefault();
+        else if (!(e.target as Element | null)?.closest('button, a, input')) menu.press();
+      }
+      return;
+    }
     if (e.key in keys) { onDir(keys[e.key]); e.preventDefault(); }
     else if (e.key === 'Enter' || e.key === ' ') {
       if ((e.target as Element | null)?.closest('button, a, input')) return;

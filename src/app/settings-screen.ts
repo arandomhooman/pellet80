@@ -15,6 +15,7 @@ import { ensureLoop, restartClock } from './clock.ts';
 import { make, pickerEl, settingsEl } from './dom.ts';
 import { buzz } from './frame.ts';
 import { applyScalingSetting, updateGestureExclusion } from './layout.ts';
+import { focusIfShown } from './menu.ts';
 import { gameClass, gameLabel, restartGame } from './picker.ts';
 import { clearStoredHigh, dropSavedHigh, saveHigh, storedHigh, storedHighTable } from './saves.ts';
 import { quitConfirm, session, settings, sound, startConfirm, uiState } from './state.ts';
@@ -77,7 +78,8 @@ export function closeSettingsList(): boolean {
 
 /** The click on the value button of a row whose value is picked from a list (src/settings.ts: CHOICES): it opens the
  *  list under the row and its help, and closes it again. A tap on a value takes it and closes the list. The list is
- *  on the page only while it is open. */
+ *  on the page only while it is open. Opened with a gamepad or the keyboard, the focus goes to the value in use, and
+ *  back to the value button when the list closes with the focus in it. */
 function listToggle<K extends keyof Settings>(
   key: K, groups: readonly ChoiceGroup<Settings[K]>[], value: HTMLButtonElement, help: HTMLElement,
 ) {
@@ -85,8 +87,10 @@ function listToggle<K extends keyof Settings>(
   value.setAttribute('aria-haspopup', 'true');
   value.setAttribute('aria-expanded', 'false');
   const close = () => {
+    const focusInside = !!list && list.contains(document.activeElement);
     list?.remove();
     list = null;
+    if (focusInside) value.focus();
     value.setAttribute('aria-expanded', 'false');
     value.classList.remove('open');
     if (closeOpenList === close) closeOpenList = null;
@@ -118,6 +122,7 @@ function listToggle<K extends keyof Settings>(
     value.setAttribute('aria-expanded', 'true');
     value.classList.add('open');
     closeOpenList = close;
+    focusIfShown(ul.querySelector<HTMLElement>('.choice.on') ?? ul.querySelector<HTMLElement>('.choice'));
   };
   return () => { if (list) close(); else open(); };
 }

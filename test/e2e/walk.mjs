@@ -4,10 +4,26 @@
 //
 // Tick = one board video frame (16.5 ms of virtual time). Rough calibration (Pac-Man): power-on self-test 298 ticks,
 // start to play 138, autosave every 243, an idle game lasts ~3,400.
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 const BACK = `__e2e.back()`;
-export const PAD = { A: 0, B: 1, X: 2, Y: 3, SELECT: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+export const PAD = { A: 0, B: 1, X: 2, Y: 3, L1: 4, R1: 5, SELECT: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+/** Where the focus is (src/app/menu.ts): its screen, its control, the control's place among the screen's buttons,
+ *  whether the focus shows, and for SETTINGS the row it is on (its help's id) and whether a list of values is open. */
+const FOCUS = `(() => {
+  const a = document.activeElement, el = a && a !== document.body ? a : null;
+  const s = el && el.closest('#dip, #roms, #picker');
+  const all = s ? [...s.querySelectorAll('button')].filter((b) => !b.disabled && b.getClientRects().length > 0) : [];
+  const row = el && el.closest('.row');
+  return {
+    screen: s ? s.id : null, id: (el && el.id) || null, text: el ? el.textContent.trim().slice(0, 40) : null,
+    cls: (el && el.className) || null, index: el ? all.indexOf(el) : -1,
+    shown: document.documentElement.classList.contains('navfocus'), inList: !!(el && el.closest('ul.choices')),
+    list: !!document.querySelector('#dip ul.choices'),
+    row: row ? (row.querySelector('.ask') || {}).getAttribute?.('aria-controls') ?? null : null,
+  };
+})()`;
 /** The games of the zips the walk imports (the picker has others, which stay unimported). */
 const PAC_GAMES = ['pacman', 'mspac', 'pacplus'];
 
@@ -641,6 +657,137 @@ export const SECTIONS = {
     await p.eval('__e2e.disconnectPad()');
     await p.pump(4);
     o = await h.check('disconnected');
+
+    // ---- the screens with the pad alone (src/app/menu.ts): the picker, SETTINGS with its list of values, MANAGE ROMS.
+    // Nothing here presses a control that opens a file chooser or a download: whether one opens would depend on the
+    // user activation a CDP click left in real time. Super Pac-Man's zip comes in through the harness, as the file
+    // chooser's files do.
+    if (!existsSync(ctx.roms.superpac)) {
+      h.expect(false, 'the gamepad section needs superpac.zip for the list of values');
+      return;
+    }
+    const focus = () => p.eval(FOCUS);
+    await h.importRoms('superpac');
+    await p.eval('__e2e.connectPad()');
+    await p.pump(2);
+    await h.padPress(PAD.B);
+    o = await h.check('menu-picker', { focus: await focus() });
+    h.expect(o.dom.picker && o.extra.focus.id === 'pickPac' && o.extra.focus.shown,
+      `pad B opens the picker with the focus on the game played last (${JSON.stringify(o.extra.focus)})`);
+    await h.padPress(PAD.DOWN);
+    o = await h.check('menu-picker-down', { focus: await focus() });
+    h.expect(o.extra.focus.id === 'pickMs', `pad down moves to the next card (${o.extra.focus.id})`);
+    await h.padPress(PAD.DOWN);
+    await h.padPress(PAD.DOWN);
+    await h.keyPress('ArrowUp');
+    await h.keyPress('ArrowDown');
+    o = await h.check('menu-picker-keys', { focus: await focus() });
+    h.expect(o.extra.focus.id === 'pickSuper', `the D-pad and the arrow keys move the same focus (${o.extra.focus.id})`);
+    await h.padPress(PAD.A);
+    o = await h.check('menu-picked', { focus: await focus() });
+    h.expect(!o.dom.picker && barOf(o) === 'boot' && o.extra.focus.screen === null,
+      `pad A on a card picks its game (${barOf(o)}, ${o.machine?.kind})`);
+    await p.pump(30);
+    await h.padPress(PAD.A);
+    await p.pumpUntil(`() => document.body.dataset.bar === 'attract'`, 1500);
+    await h.padPress(PAD.R1);
+    o = await h.check('menu-settings', { focus: await focus() });
+    h.expect(o.dom.settings && o.extra.focus.screen === 'dip' && /\bval\b/.test(o.extra.focus.cls || ''),
+      `pad R1 opens SETTINGS with the focus on the first row's value (${JSON.stringify(o.extra.focus)})`);
+    const firstRow = o.extra.focus.row, firstValue = o.extra.focus.text;
+    await h.padPress(PAD.A);
+    o = await h.check('menu-value', { focus: await focus() });
+    h.expect(o.extra.focus.row === firstRow && o.extra.focus.text !== firstValue,
+      `pad A changes the value (${firstValue} to ${o.extra.focus.text})`);
+    for (let k = 0; k < 40 && (await focus()).row !== 'help-spRank'; k++) await h.padPress(PAD.DOWN);
+    o = await h.check('menu-difficulty', { focus: await focus() });
+    h.expect(o.extra.focus.row === 'help-spRank' && /\bval\b/.test(o.extra.focus.cls || ''),
+      `down the value buttons to DIFFICULTY (${JSON.stringify(o.extra.focus)})`);
+    const rank = o.extra.focus.text;
+    await h.padPress(PAD.A);
+    o = await h.check('menu-list-open', { focus: await focus() });
+    h.expect(o.extra.focus.list && o.extra.focus.inList && /\bon\b/.test(o.extra.focus.cls || ''),
+      `pad A opens the list with the focus on the value in use (${JSON.stringify(o.extra.focus)})`);
+    await h.padPress(PAD.DOWN);
+    await h.padPress(PAD.A);
+    o = await h.check('menu-list-pick', { focus: await focus() });
+    h.expect(!o.extra.focus.list && o.extra.focus.row === 'help-spRank' && o.extra.focus.text !== rank,
+      `pad A takes a value from the list and the focus goes back to its row (${rank} to ${o.extra.focus.text})`);
+    await h.padPress(PAD.A);
+    await h.padPress(PAD.B);
+    o = await h.check('menu-list-back', { focus: await focus() });
+    h.expect(o.dom.settings && !o.extra.focus.list && o.extra.focus.row === 'help-spRank' && /\bval\b/.test(o.extra.focus.cls || ''),
+      `pad B closes the list first, the focus back on its value (${JSON.stringify(o.extra.focus)})`);
+    await h.padPress(PAD.B);
+    o = await h.check('menu-settings-back', { focus: await focus() });
+    h.expect(!o.dom.settings && o.extra.focus.screen === null, 'pad B then closes SETTINGS and the focus with it');
+    // a held direction: one step at once, the next after the delay, then steadily, none after the release
+    await h.padPress(PAD.R1);
+    await p.eval('window.__menuMoves = 0; document.addEventListener(\'focusin\', () => { window.__menuMoves++; })');
+    const moves = () => p.eval('window.__menuMoves');
+    await p.eval(`__e2e.setPad({ ${PAD.DOWN}: true })`);
+    const counts = [];
+    for (const n of [1, 22, 3, 24]) {
+      await p.pump(n);
+      counts.push(await moves());
+    }
+    await p.eval(`__e2e.setPad({ ${PAD.DOWN}: false })`);
+    await p.pump(30);
+    counts.push(await moves());
+    o = await h.check('menu-repeat', { moves: counts, focus: await focus() });
+    h.expect(counts[0] === 1 && counts[1] === 1 && counts[2] === 2 && counts[3] === 5 && counts[4] === 5,
+      `a held direction repeats after a delay, then steadily, and stops when let go (moves ${counts.join(',')} at ticks 1, 23, 26, 50 and after)`);
+    await h.padPress(PAD.B);
+    // L1 is QUIT while a game is paused, and asks twice
+    await h.padPress(PAD.X);
+    await p.pump(60);
+    await h.padPress(PAD.START);
+    await p.pump(120);
+    await h.padPress(PAD.START);
+    o = await h.check('menu-paused');
+    h.expect(barOf(o) === 'paused', `Start pauses the game (${barOf(o)})`);
+    await h.padPress(PAD.L1);
+    o = await h.check('menu-quit-armed');
+    h.expect(barOf(o) === 'paused' && o.dom.bar.quitBtn.text === 'QUIT?', `the first L1 arms QUIT (${o.dom.bar.quitBtn.text})`);
+    await h.padPress(PAD.L1);
+    await p.pumpUntil(`() => document.body.dataset.bar === 'attract'`, 1500);
+    o = await h.check('menu-quit');
+    h.expect(barOf(o) === 'attract', `the second L1 quits to the title screen (${barOf(o)})`);
+    // a two-step confirm on MANAGE ROMS: REMOVE, pressed twice
+    await h.padPress(PAD.B);
+    o = await h.check('menu-picker-again', { focus: await focus() });
+    h.expect(o.extra.focus.id === 'pickSuper', `the picker opens on the game played last (${o.extra.focus.id})`);
+    for (let k = 0; k < 12; k++) {
+      const f = await focus();
+      if (f.id === 'manageBtn') break;
+      await h.padPress(f.id === 'importBtn' || f.id === 'byoHelpBtn' ? PAD.RIGHT : PAD.DOWN);
+    }
+    o = await h.check('menu-roms-button', { focus: await focus() });
+    h.expect(o.extra.focus.id === 'manageBtn', `down and right to ROMS (${o.extra.focus.id})`);
+    await h.padPress(PAD.A);
+    o = await h.check('menu-roms', { focus: await focus() });
+    h.expect(o.dom.roms && o.extra.focus.screen === 'roms' && o.extra.focus.text === 'REMOVE',
+      `pad A opens MANAGE ROMS with the focus on the first REMOVE (${JSON.stringify(o.extra.focus)})`);
+    const removeAt = o.extra.focus.index;
+    await h.padPress(PAD.A);
+    o = await h.check('menu-remove-armed', { focus: await focus() });
+    h.expect(o.extra.focus.text === 'REMOVE?' && o.extra.focus.index === removeAt,
+      `the first A arms REMOVE, drawn again with the focus still on it (${JSON.stringify(o.extra.focus)})`);
+    await h.padPress(PAD.A);
+    await p.waitFor(`/REMOVED PAC-MAN ROMS/.test(document.getElementById('roms').textContent)`, 10000, 'the removal');
+    await p.pump(2);
+    o = await h.check('menu-removed', { focus: await focus() });
+    h.expect(o.extra.focus.screen === 'roms' && o.extra.focus.index >= 0,
+      `the second A removes the game's ROMs, and the focus stays on the screen (${JSON.stringify(o.extra.focus)})`);
+    await h.padPress(PAD.B);
+    o = await h.check('menu-roms-back', { focus: await focus() });
+    h.expect(!o.dom.roms && o.dom.picker && o.extra.focus.id === 'manageBtn',
+      `pad B closes MANAGE ROMS and the focus goes back to ROMS (${o.extra.focus.id})`);
+    // a touch takes the focus away
+    await p.tap('#pickHead');
+    await p.pump(2);
+    o = await h.check('menu-touch', { focus: await focus() });
+    h.expect(!o.extra.focus.shown, 'a touch hides the focus');
   },
 
   // ------------------------------------------------------------------ SETTINGS, test mode, rack test, high score, haptics

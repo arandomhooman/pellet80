@@ -36,14 +36,16 @@ The web app is 192 KB (77 KB gzipped). No bundled ROMs, no native dependencies, 
 ## Controls
 
 - **Touch:** Swipe anywhere to steer, or tap/slide across the on-screen D-pad (`SETTINGS -> PAD`). Super Pac-Man (SPEED) and Pac & Pal (FIRE) add a round button on the other side of the D-pad, for the other thumb; with `HIDDEN` it sits on the right.
-- **Keyboard:** Arrow keys or W, A, S, D steer, X is the game button, 5 inserts a coin, 1 and 2 start, P pauses and resumes, M mutes, Escape goes back.
+- **Keyboard:** Arrow keys or W, A, S, D steer, X is the game button, 5 inserts a coin, 1 and 2 start, P pauses and resumes, M mutes, Escape goes back. On the game picker, SETTINGS and MANAGE ROMS the arrow keys move between the buttons and Enter presses the one you moved to.
 - **Gamepad (Bluetooth / USB):**
-  - **D-Pad / Left Stick:** Steer
+  - **D-Pad / Left Stick:** Steer. On the game picker, SETTINGS and MANAGE ROMS it moves between the buttons, and keeps moving while you hold it.
   - **Select / X:** Insert Coin
   - **Start:** 1P Start / Pause & Resume (also skips boot self-test)
   - **Y:** 2P Start
-  - **A:** Continue saved game / 1P Start / Resume, and the game button in play
+  - **A:** Continue saved game / 1P Start / Resume, and the game button in play. On the game picker, SETTINGS and MANAGE ROMS it presses the button you moved to. A button that asks for a second tap takes a second press.
   - **B:** Back / Pause
+  - **R1:** Opens SETTINGS wherever SET shows on the bar.
+  - **L1:** QUIT while a game is paused. Press it twice to go back to the title screen.
 
 ## ROMs
 

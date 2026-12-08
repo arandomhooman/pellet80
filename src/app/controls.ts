@@ -10,6 +10,9 @@ import {
   coinBtn, contBtn, fireEl, gameBtn, muteBtn, overlayOpen, p1Btn, p2Btn, pauseBtn, quitBtn, rackBtn, setBtn, testBtn,
 } from './dom.ts';
 import { handleBack } from './lifecycle.ts';
+import {
+  menuDir, menuDirHeld, menuDirPressed, menuDirReleased, menuPress, padUsed, wireMenus,
+} from './menu.ts';
 import { showPicker } from './picker.ts';
 import { saveHigh } from './saves.ts';
 import { openSettings } from './settings-screen.ts';
@@ -200,14 +203,23 @@ function wireTouch() {
     if (inPowerOnTest()) skipBoot();
     else if (fromKey && session.paused) setPaused(false);
   };
-  onReleaseHeld(setupInput(steer, tap, () => settings.swipe, (d) => { session.padDir = d; }));
+  onReleaseHeld(setupInput(steer, tap, () => settings.swipe, (d) => { session.padDir = d; }, {
+    dir: menuDir,
+    press: menuPress,
+  }));
 }
 
 /** Bluetooth / USB gamepads: D-pad or stick steers, Select / X is COIN, Start is 1P or pause, Y is 2P, A continues
- *  or starts (and is the game's button in play), B is Back. */
+ *  or starts (and is the game's button in play), B is Back, R1 is SET and L1 is QUIT where they show on the bar. On
+ *  the picker, SETTINGS and MANAGE ROMS the D-pad or stick moves the focus between the controls and A presses the
+ *  focused one (src/app/menu.ts); the other buttons do nothing there except B. */
 function wireGamepad() {
   setupGamepad({
     onDir: (d) => {
+      if (overlayOpen()) {
+        menuDirPressed(d);
+        return;
+      }
       const m = steerable();
       if (!m) return;
       gesture();
@@ -227,7 +239,11 @@ function wireGamepad() {
       }
       m.dir = d;
     },
-    onDirRelease: () => { session.padDir = -1; },
+    onDirHold: (d) => { if (overlayOpen()) menuDirHeld(d); },
+    onDirRelease: () => {
+      session.padDir = -1;
+      menuDirReleased();
+    },
     onCoin: () => {
       if (!playable() || coinBtn.hidden) return;
       pressSwitch('coin');
@@ -259,6 +275,10 @@ function wireGamepad() {
     },
     onStart2Release: () => { releaseSwitch('start2'); },
     onPrimary: () => {
+      if (overlayOpen()) {
+        menuPress();
+        return;
+      }
       const m = playable();
       if (!m) return;
       gesture();
@@ -274,11 +294,21 @@ function wireGamepad() {
       }
     },
     onPrimaryRelease: () => { releaseButton(BUTTON_PAD); },
-    onBack: () => { handleBack(); },
+    onBack: () => {
+      padUsed();   // a screen Back uncovers or opens (the picker) shows its focus
+      handleBack();
+    },
+    onQuit: () => { if (!overlayOpen() && !quitBtn.hidden) pressQuit(); },
+    onSettings: () => {
+      if (overlayOpen() || setBtn.hidden) return;
+      padUsed();
+      openSettings();
+    },
   });
 }
 
 export function wireSteering() {
+  wireMenus();
   wireTouch();
   wireFireButton();
   wireGamepad();
