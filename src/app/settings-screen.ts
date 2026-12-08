@@ -9,6 +9,7 @@ import { barMode, Confirm } from '../ui.ts';
 import { BUZZ } from '../haptics.ts';
 import { highRowState } from '../highscore.ts';
 import type { GameKind } from '../machine.ts';
+import { backupBlock } from './backup-screen.ts';
 import { showToast, syncUi } from './bar.ts';
 import { ensureLoop, restartClock } from './clock.ts';
 import { make, pickerEl, settingsEl } from './dom.ts';
@@ -262,6 +263,7 @@ export function openSettings() {
   if (noteShown(m)) settingsEl.append(make('p', 'note', noteText(m)));
   settingsEl.append(
     restartButton(),
+    backupBlock(inGame, closeSettings),
     make('p', 'build', 'made by @arandomhooman'),
     make('p', 'build', `BUILD ${__BUILD__.version} ${__BUILD__.hash} ${__BUILD__.date}`),
     done,

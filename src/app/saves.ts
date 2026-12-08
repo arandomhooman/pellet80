@@ -3,9 +3,11 @@
 import {
   highTablesEqual, mergeHigh, mergeHighTable, parseHigh, parseHighTable, serializeHighTable, type HighTable,
 } from '../highscore.ts';
+import { mergeBackup, readBackup, BACKUP_TEXT, type BackupContents } from '../backup.ts';
 import { expectedRomCrc, isSnapshotOf } from '../games.ts';
-import type { GameKind } from '../machine.ts';
+import { ALL_GAMES, type GameKind } from '../machine.ts';
 import { SUPERPAC_PROGRAM_CRC } from '../mappy/romset.ts';
+import { loadSettings, saveSettings } from '../settings.ts';
 import { chipPool, session, settings } from './state.ts';
 import { store } from './storage.ts';
 
@@ -171,4 +173,70 @@ export function dropSave() {
 /** Another board was powered on: its save has not been read yet. */
 export function forgetSavedGame() {
   cache = undefined;
+}
+
+// ---- BACKUP (src/backup.ts): the stored values a backup holds, read for EXPORT and written by IMPORT. The saved
+// games stay out of it.
+
+/** src/settings.ts stores the settings under 'pellet80.settings': storage.ts's prefix and this key. */
+const SETTINGS_KEY = 'settings';
+
+/** The settings as src/settings.ts stored them, or null when none are stored or they are unreadable. */
+function storedSettings(): Record<string, unknown> | null {
+  try {
+    const v: unknown = JSON.parse(store.get(SETTINGS_KEY) ?? 'null');
+    return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The stored top scores (0: none) and BEST-5 tables of every game. */
+function storedScores() {
+  const highScores: Partial<Record<GameKind, number>> = {};
+  const highTables: Partial<Record<GameKind, HighTable>> = {};
+  for (const kind of ALL_GAMES) {
+    highScores[kind] = storedHigh(kind);
+    const table = storedHighTable(kind);
+    if (table) highTables[kind] = table;
+  }
+  return { highScores, highTables };
+}
+
+/** What EXPORT writes: each game's stored top score and BEST-5 table, the running board's stored first (saveHigh),
+ *  and the settings as they stand. PAD's padExplicit flag goes as stored, so that IMPORT reads PAD as a launch would
+ *  have: with no settings stored yet, PAD is still the screen size's default. */
+export function backupContents(): BackupContents {
+  saveHigh();
+  const raw = storedSettings();
+  const pad = raw === null ? { padExplicit: false }
+    : typeof raw.padExplicit === 'boolean' ? { padExplicit: raw.padExplicit } : {};
+  return { ...storedScores(), settings: { ...settings, ...pad } };
+}
+
+export type BackupImport = { ok: true; keptHigher: boolean } | { ok: false; message: string };
+
+/** IMPORT: read a backup's text (src/backup.ts: readBackup) and apply it. A file it refuses changes nothing. Else the
+ *  running board's high score and table are stored first (saveHigh, under the settings as they were); the file's
+ *  settings replace the stored ones and are read back through the settings loader, as at a launch, into the one
+ *  settings object the app shares; and each top score and table joins the stored one (mergeBackup: none goes down).
+ *  When storage refuses the settings (full, or missing), nothing is changed. */
+export function importBackup(text: string): BackupImport {
+  const read = readBackup(text);
+  if (!read.ok) return read;
+  const file = read.contents;
+  saveHigh();
+  const json = JSON.stringify(file.settings);
+  store.set(SETTINGS_KEY, json);
+  if (store.get(SETTINGS_KEY) !== json) return { ok: false, message: BACKUP_TEXT.storeFailed };
+  Object.assign(settings, loadSettings());
+  saveSettings(settings);
+  const merge = mergeBackup(storedScores(), file);
+  for (const kind of ALL_GAMES) {
+    const high = merge.highScores[kind];
+    if (high !== undefined) store.set(KEYS[kind].high, String(high));
+    const table = merge.highTables[kind], tableKey = KEYS[kind].table;
+    if (table && tableKey) store.set(tableKey, serializeHighTable(table));
+  }
+  return { ok: true, keptHigher: merge.keptHigher };
 }

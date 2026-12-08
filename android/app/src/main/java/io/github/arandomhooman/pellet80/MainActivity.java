@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -39,8 +40,11 @@ import android.widget.TextView;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayInputStream;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Locale;
@@ -49,17 +53,25 @@ import java.util.Map;
 /**
  * Minimal zero-dependency Android shell for Pellet80.
  * Serves bundled web assets locally from assets/public/ over https://localhost/ (no INTERNET permission needed),
- * handles multi-file ROM selection, immersive fullscreen, gesture exclusion over the maze, predictive Back, and the
- * game's haptics.
+ * handles multi-file ROM selection, saving a backup file, immersive fullscreen, gesture exclusion over the maze,
+ * predictive Back, and the game's haptics.
  */
 public class MainActivity extends Activity {
 
     private static final String ORIGIN = "https://localhost";
     private static final int REQ_PICK_ROM = 1001;
+    private static final int REQ_SAVE_BACKUP = 1002;
+    /** The largest backup the page may hand over (src/backup.ts: MAX_BACKUP_BYTES); one is a few KB. */
+    private static final int MAX_BACKUP_CHARS = 64 * 1024;
+    private static final String STATE_BACKUP = "pendingBackup";
+    private static final String DEFAULT_BACKUP_NAME = "pellet80-backup.json";
     private static final float CANVAS_HEIGHT_PER_WIDTH = 288f / 224f;
 
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
+    /** The backup text waiting while Android's save picker is out (AndroidApp.saveBackup); null when none is. Kept
+     *  in the saved instance state, so that it is still written if Android recreates the activity meanwhile. */
+    private String pendingBackup;
     private Object backInvokedCallback; // OnBackInvokedCallback on API 33+
     private boolean noisyRegistered = false;
     private float gestureTopCss = Float.NaN;
@@ -82,6 +94,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) pendingBackup = savedInstanceState.getString(STATE_BACKUP);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             getWindow().setDecorFitsSystemWindows(false);
         }
@@ -171,6 +184,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SAVE_BACKUP) {
+            finishBackupSave(resultCode == RESULT_OK && data != null ? data.getData() : null);
+            return;
+        }
         if (requestCode != REQ_PICK_ROM || fileCallback == null) return;
         ValueCallback<Uri[]> cb = fileCallback;
         fileCallback = null;
@@ -186,6 +203,82 @@ public class MainActivity extends Activity {
             }
         }
         cb.onReceiveValue(results);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (pendingBackup != null) outState.putString(STATE_BACKUP, pendingBackup);
+    }
+
+    /**
+     * EXPORT on the SETTINGS screen (src/app/backup-screen.ts): Android's own save picker, where the user picks the
+     * folder and the name, starting from {@code name}. It needs no storage permission: the picker grants this one
+     * file. The trip to the picker and back goes as the ROM picker's does: onPause, onResume and the window's focus
+     * pause the game, hide the system bars again and keep the page's insets. A second save asked for while one waits
+     * is ignored. The outcome reaches the page through reportBackup.
+     */
+    private void startBackupSave(String text, String name) {
+        if (pendingBackup != null) return;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, name);
+        pendingBackup = text;
+        try {
+            startActivityForResult(intent, REQ_SAVE_BACKUP);
+        } catch (ActivityNotFoundException e) {
+            pendingBackup = null;
+            reportBackup("failed");
+        }
+    }
+
+    /** The save picker is back, with the file the user picked ({@code uri}) or none (closed). The text is written off
+     *  the main thread. */
+    private void finishBackupSave(Uri uri) {
+        final String text = pendingBackup;
+        pendingBackup = null;
+        if (uri == null) {
+            reportBackup("cancelled");
+            return;
+        }
+        if (text == null) {
+            reportBackup("failed");
+            return;
+        }
+        final ContentResolver resolver = getContentResolver();
+        new Thread(() -> {
+            boolean ok = writeBackup(resolver, uri, text);
+            runOnUiThread(() -> reportBackup(ok ? "saved" : "failed"));
+        }, "pellet80-backup").start();
+    }
+
+    private static boolean writeBackup(ContentResolver resolver, Uri uri, String text) {
+        try (OutputStream out = openTruncated(resolver, uri)) {
+            if (out == null) return false;
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+            return true;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** The picked file, emptied first ("wt"): a file that held a longer text keeps none of it after the new one, which
+     *  would no longer read back. A provider that does not take "wt" gets "w"; the file the picker creates is empty. */
+    private static OutputStream openTruncated(ContentResolver resolver, Uri uri) throws FileNotFoundException {
+        try {
+            return resolver.openOutputStream(uri, "wt");
+        } catch (IllegalArgumentException | UnsupportedOperationException | FileNotFoundException e) {
+            return resolver.openOutputStream(uri, "w");
+        }
+    }
+
+    /** Tell the page how the backup save went: "saved", "failed" or "cancelled". */
+    private void reportBackup(String result) {
+        if (webView == null) return;
+        webView.evaluateJavascript(
+            "window.__pellet80BackupSaved && window.__pellet80BackupSaved('" + result + "')", null
+        );
     }
 
     @Override
@@ -239,6 +332,7 @@ public class MainActivity extends Activity {
             fileCallback.onReceiveValue(null);
             fileCallback = null;
         }
+        pendingBackup = null;
         if (webView != null) {
             ViewGroup parent = (ViewGroup) webView.getParent();
             if (parent != null) parent.removeView(webView);
@@ -549,6 +643,21 @@ public class MainActivity extends Activity {
                     activity.updateGestureExclusion(activity.webView);
                 }
             });
+        }
+
+        /**
+         * EXPORT on the SETTINGS screen: save {@code text}, a backup (src/backup.ts), as a file where the user picks,
+         * suggesting {@code name} (a plain "pellet80-backup-....json"; anything else gets a fixed name). Returns
+         * false when nothing was started: no text, or more than a backup can be. The outcome comes back through
+         * window.__pellet80BackupSaved.
+         */
+        @JavascriptInterface
+        public boolean saveBackup(final String text, final String name) {
+            if (text == null || text.isEmpty() || text.length() > MAX_BACKUP_CHARS) return false;
+            final String fileName = name != null && name.length() <= 64 && name.matches("[A-Za-z0-9._-]+[.]json")
+                ? name : DEFAULT_BACKUP_NAME;
+            activity.runOnUiThread(() -> activity.startBackupSave(text, fileName));
+            return true;
         }
     }
 }

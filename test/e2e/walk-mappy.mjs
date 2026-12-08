@@ -1596,6 +1596,183 @@ export const MAPPY_SECTIONS = {
     h.expect(o.extra.tbl?.[0]?.name === storedPp[0].name && o.extra.tbl?.[0]?.score === storedPp[0].score,
       `Pac & Pal: BEST-5 table persists across reload (${JSON.stringify(o.extra.tbl?.[0])})`);
   },
+
+  // ------------------------------------------------------------------ BACKUP on SETTINGS: EXPORT and IMPORT
+  // At 320 px wide. The browser has no saveBackup on the bridge, so EXPORT downloads; then a stand-in saveBackup
+  // takes the shell's path. IMPORT asks for a second tap, opens the file chooser, and takes the file through the
+  // input. A refused file changes nothing; an imported one restarts the game with the file's settings, and keeps the
+  // higher of each score.
+  async backup(p, ctx) {
+    const h = mh(p, ctx);
+    await p.load();
+    await p.setViewport({ width: 320, height: 640, dpr: 2, mobile: true }, true);
+    await h.importRoms('superpac');
+    // a phone that has played: two top scores and Pac & Pal's table stored
+    const TBL = [{ score: 98760, stage: 9, name: 'ABC' }, { score: 50000, stage: 4, name: 'D.E' },
+      { score: 30000, stage: 0, name: '   ' }, { score: 30000, stage: 0, name: '   ' }, { score: 30000, stage: 0, name: '   ' }];
+    await p.eval(`localStorage.setItem('pellet80.mspac.high', '123450');
+      localStorage.setItem('pellet80.superpac.high', '250000');
+      localStorage.setItem('pellet80.pacnpal.table', ${JSON.stringify(JSON.stringify(TBL))}); true`);
+    await h.pickSkip('superpac');
+    const dev = await h.dev();
+    const HELP = 'A backup holds the high scores of every game and all your settings, but not your ROMs or a game in progress.';
+    const NOTHING = 'Nothing was changed.';
+    const block = () => p.eval(`(() => {
+      const s = document.querySelector('#dip > section.backup');
+      if (!s) return null;
+      const st = s.querySelector('.backup-status');
+      return {
+        prev: s.previousElementSibling?.className ?? null, next: s.nextElementSibling?.className ?? null,
+        heading: s.querySelector('h2')?.textContent ?? null,
+        buttons: [...s.querySelectorAll('button')].map((b) => ({
+          text: b.textContent, disabled: b.disabled, cls: b.className, h: Math.round(b.getBoundingClientRect().height),
+        })),
+        status: st && !st.hidden ? st.textContent : null, err: !!st && st.classList.contains('err'),
+        help: s.querySelector('.backup-help')?.textContent ?? null,
+        fits: document.getElementById('dip').scrollWidth <= innerWidth &&
+          [...s.querySelectorAll('*')].every((c) => c.getBoundingClientRect().right <= innerWidth + 0.5),
+      };
+    })()`);
+    const stored = () => p.eval('JSON.stringify(Object.entries(localStorage).sort())');
+    /** The file the chooser would give, set on IMPORT's input straight away (the walk intercepts the chooser). */
+    const give = (text) => p.eval(`(() => {
+      const input = document.getElementById('backupInput');
+      const dt = new DataTransfer();
+      dt.items.add(new File([${JSON.stringify(text)}], 'backup.json', { type: 'application/json' }));
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change'));
+      return true;
+    })()`);
+    const settled = (what) => p.waitFor(`document.getElementById('dip').hidden ||
+      !document.querySelector('#dip .backup-status').hidden`, 5000, what);
+
+    // the block: after RESTART TO APPLY, before the credits; its heading not one of the rows' blocks
+    await h.openSettings();
+    let o = await h.check('backup-block', { block: await block(), blocks: await h.blocks() }, { shot: true });
+    let b = o.extra.block;
+    h.expect(b?.heading === 'BACKUP' && b.buttons.map((x) => x.text).join() === 'EXPORT,IMPORT' &&
+      b.buttons.every((x) => !x.disabled && x.h >= 44), `BACKUP: EXPORT and IMPORT, 44 px high or more (${JSON.stringify(b?.buttons)})`);
+    h.expect(b?.prev === 'restart' && b.next === 'build' && b.help === HELP && b.status === null,
+      `at the end of SETTINGS, with its help sentence and no status yet (${b?.prev}, ${b?.next})`);
+    h.expect(b?.fits === true, 'it fits 320 px');
+    h.expect(!/BACKUP/.test(o.extra.blocks), `the rows' blocks are as they were (${o.extra.blocks})`);
+
+    // EXPORT in a plain browser: a download of the file
+    await p.eval(`(() => {
+      window.__e2eDownloads = [];
+      const url = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (blob) => { window.__e2eBlob = blob; return url(blob); };
+      HTMLAnchorElement.prototype.click = function () { window.__e2eDownloads.push(this.download); };
+      return true;
+    })()`);
+    await p.click('#dip .backup-export');
+    const file = await p.eval('window.__e2eBlob ? window.__e2eBlob.text() : null');
+    const names = await p.eval('window.__e2eDownloads');
+    const f = file ? JSON.parse(file) : null;
+    o = await h.check('backup-export', {
+      block: await block(), names: names.length,
+      file: f && { app: f.app, format: f.format, highScores: f.highScores, tables: Object.keys(f.highTables), volume: f.settings.volume },
+    });
+    h.expect(o.extra.block.status === 'Backup downloaded.' && names.length === 1 &&
+      /^pellet80-backup-\d{4}-\d{2}-\d{2}\.json$/.test(names[0]), `EXPORT downloads ${names[0]}, and says so`);
+    h.expect(f?.app === 'Pellet80' && f.format === 1 && f.highScores.mspac === 123450 && f.highScores.superpac === 250000 &&
+      f.highScores.pacman === 0 && o.extra.file.tables.join() === 'pacnpal' && f.settings.volume === 100,
+      `the file holds the stored scores, the table and the settings (${JSON.stringify(o.extra.file)})`);
+
+    // the shell's saveBackup, when the bridge has it: the picker's outcome comes back
+    await p.eval(`window.AndroidApp.saveBackup = (text, name) => {
+      window.__e2eSaved = { app: JSON.parse(text).app, name: /^pellet80-backup-\\d{4}-\\d{2}-\\d{2}\\.json$/.test(name) };
+      return true;
+    }; true`);
+    await p.click('#dip .backup-export');
+    const sent = await p.eval('window.__e2eSaved');
+    const waiting = (await block()).status;
+    await p.eval(`__pellet80BackupSaved('saved'); true`);
+    const saved = (await block()).status;
+    await p.eval(`__pellet80BackupSaved('failed'); true`);
+    const failed = await block();
+    await p.eval(`__pellet80BackupSaved('cancelled'); true`);
+    const cancelled = (await block()).status;
+    await p.eval(`window.AndroidApp.saveBackup = () => false; true`);
+    await p.click('#dip .backup-export');
+    const refused = (await block()).status;
+    o = await h.check('backup-bridge', { sent, waiting, saved, failed: failed.status, cancelled, refused, downloads: await p.eval('window.__e2eDownloads.length') });
+    h.expect(sent?.app === 'Pellet80' && sent.name === true && waiting === null && o.extra.downloads === 1,
+      `with the bridge's saveBackup, the file goes to the shell, not a download (${JSON.stringify(sent)})`);
+    h.expect(saved === 'Backup saved.' && failed.status === 'The backup could not be saved.' && failed.err &&
+      cancelled === null && refused === 'The backup could not be saved.',
+      `the shell's outcomes: ${saved} / ${failed.status} / ${cancelled} / ${refused}`);
+    await p.eval('delete window.AndroidApp.saveBackup; true');
+
+    // the phone changes: VOLUME 50, Ms. Pac-Man's score gone, Super Pac-Man's higher than the file's
+    await h.setSetting('VOLUME', '50%');
+    await p.eval(`localStorage.removeItem('pellet80.mspac.high'); localStorage.setItem('pellet80.superpac.high', '300000'); true`);
+
+    // IMPORT: IMPORT? first, then the chooser
+    await p.click('#dip .backup-import');
+    o = await h.check('backup-import-armed', { block: await block() });
+    h.expect(o.extra.block.buttons[1].text === 'IMPORT?' && /\bconfirm\b/.test(o.extra.block.buttons[1].cls) && o.choosers === 0,
+      `the first tap asks IMPORT?, no chooser yet (${o.extra.block.buttons[1].text}, ${o.choosers})`);
+    await p.click('#dip .backup-import');
+    o = await h.check('backup-import-chooser', { block: await block() });
+    h.expect(o.choosers === 1 && o.extra.block.buttons[1].text === 'IMPORT', `the second opens the chooser (${o.choosers})`);
+    // the file as exported, plus a Super Pac-Man table, where the phone has none stored
+    const SPTBL = [{ score: 280000, stage: 15, name: 'XYZ' }, { score: 200000, stage: 11, name: 'Q.R' },
+      { score: 150000, stage: 8, name: 'ST ' }, { score: 100000, stage: 5, name: 'UVW' }, { score: 50000, stage: 2, name: 'A.A' }];
+    await give(JSON.stringify({ ...f, highTables: { ...f.highTables, superpac: SPTBL } }));
+    await settled('IMPORT');
+    await p.pump(1);
+    o = await h.check('backup-imported', {}, { shot: true });
+    const st = o.ls['pellet80.settings'] ? JSON.parse(o.ls['pellet80.settings']) : null;
+    h.expect(o.dom.settings === null && barOf(o) === 'boot' &&
+      o.dom.toast === 'Backup imported. Scores that were higher on this phone were kept.',
+      `imported: SETTINGS closes, the game powers on again, and the toast says so (${barOf(o)}, ${o.dom.toast})`);
+    h.expect(o.ls['pellet80.mspac.high'] === '123450' && o.ls['pellet80.superpac.high'] === '300000' && st?.volume === 100,
+      `the file's score is back, the phone's higher one stays, VOLUME is the file's (${o.ls['pellet80.mspac.high']}, ${o.ls['pellet80.superpac.high']}, ${st?.volume})`);
+    let n = await h.untilBar('attract', 200);
+    await p.pump(5);
+    o = await h.check('backup-imported-title', {
+      ticks: n, high: dev ? await h.mval('window.machine.high') : null,
+      table: dev ? await h.mval('window.machine.highTable') : null,
+    });
+    h.expect(n >= 0 && o.dom.toast?.startsWith('Backup imported.'), `the title, the toast still up (${n}, ${o.dom.toast})`);
+    const spStored = o.ls['pellet80.superpac.table'] ? JSON.parse(o.ls['pellet80.superpac.table']) : null;
+    h.expect(JSON.stringify(spStored) === JSON.stringify(SPTBL), `the file's Super Pac-Man table is stored (${JSON.stringify(spStored?.[0])})`);
+    if (dev) h.expect(o.extra.high === 300000, `the title shows the kept high score (${o.extra.high})`);
+    if (dev) h.expect(JSON.stringify(o.extra.table) === JSON.stringify(SPTBL),
+      `the board has the imported table (${JSON.stringify(o.extra.table?.[0])})`);
+    await h.openSettings();
+    h.expect((await h.settingValue('VOLUME')) === '100%', 'SETTINGS shows the file\'s VOLUME');
+
+    // refused files: the reason under the buttons, SETTINGS stays, storage unchanged
+    const refusals = [
+      ['not-backup', 'hello', `This file is not a Pellet80 backup. ${NOTHING}`],
+      ['bad-score', JSON.stringify({ ...f, highScores: { ...f.highScores, mspac: -10 } }), `A high score in this backup is damaged. ${NOTHING}`],
+      ['newer', JSON.stringify({ ...f, format: 2 }), `This backup was made by a newer version of Pellet80. Update the app to import it. ${NOTHING}`],
+    ];
+    for (const [label, text, want] of refusals) {
+      const before = await stored();
+      await p.click('#dip .backup-import');
+      await p.click('#dip .backup-import');
+      await give(text);
+      await settled(`IMPORT ${label}`);
+      o = await h.check(`backup-refused-${label}`, { block: await block(), same: before === (await stored()) });
+      h.expect(o.dom.settings !== null && o.extra.block.status === want && o.extra.block.err && o.extra.same && o.extra.block.fits,
+        `${label}: "${o.extra.block.status}", nothing stored changed (${o.extra.same})`);
+    }
+
+    // over a paused game IMPORT is locked; EXPORT is not
+    await h.settingsDone();
+    await h.startGame(1, 200);
+    await p.click('#pauseBtn');
+    await h.openSettings();
+    await p.click('#dip .backup-import');
+    o = await h.check('backup-paused', { block: await block() }, { shot: true });
+    b = o.extra.block;
+    h.expect(b.buttons[0].disabled === false && b.buttons[1].disabled === true && b.buttons[1].text === 'IMPORT' && o.choosers === 0,
+      `paused: EXPORT offered, IMPORT locked (${JSON.stringify(b.buttons.map((x) => [x.text, x.disabled]))})`);
+    await h.settingsDone();
+  },
 };
 
 // ------------------------------------------------------------------ the game's button in every viewport and PAD setting

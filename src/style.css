@@ -226,6 +226,15 @@ body.land.nopad.hasfire #pad { display: grid; }
 /* RESTART TO APPLY, under the * note while a changed * setting waits for a reset */
 #dip .restart { margin-top: 12px; width: 100%; min-height: 48px; color: #ffb8de; border-color: #ffb8de; }
 #dip .restart[hidden] { display: none; }
+/* BACKUP at the end of SETTINGS: its heading, EXPORT and IMPORT side by side, a status line and a help sentence */
+#dip .backup { display: flex; flex-wrap: wrap; gap: 8px; }
+#dip .backup h2, #dip .backup p { flex: 1 0 100%; }
+#dip .backup h2 { margin-bottom: 4px; }
+#dip .backup button { flex: 1 1 0; min-width: 0; min-height: 48px; }
+#dip .backup-status { margin: 0; color: #dedeff; overflow-wrap: anywhere; }
+#dip .backup-status.err { color: #ff6b6b; }
+#dip .backup-status[hidden] { display: none; }
+#dip .backup-help { font-size: min(9px, 2.3vw); line-height: 1.8; color: #47b8ff; margin: 0; }
 #roms .rom-card { border: 2px solid #2121ff; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
 #roms .rom-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 #roms .rom-title { font-size: min(11px, 2.8vw); }

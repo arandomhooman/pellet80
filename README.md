@@ -26,6 +26,7 @@ The web app is 192 KB (77 KB gzipped). No bundled ROMs, no native dependencies, 
 
 - Two emulated boards running the original programs: the Pac-Man board (one Z80, 3-voice WSG sound) and the Super Pac-Man board (two 6809s, 8-voice Namco 15XX sound). Sound is synthesized on an AudioWorklet.
 - DIP switches, and persistent high scores (with in-settings reset)
+- Backup at the end of SETTINGS: EXPORT writes the high scores and settings to a JSON file, and IMPORT reads one back without lowering any score. ROMs and games in progress stay out of it.
 - Per-game speedup mod for the Pac-Man board's games (`pacfast.6f`)
 - Both versions of Super Pac-Man (Namco and Midway) under `SETTINGS -> VERSION`, each with its own saved game
 - Auto-save and instant resume
