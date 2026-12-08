@@ -1,7 +1,7 @@
 // Draws the board's picture from its memory: the 28x36 tilemap (0x4000-0x47FF, rotated 180 deg when flip latch
 // 0x5003 is set) and the 8 hardware sprites (0x4FF0-0x4FFF + 0x5060-0x506F), through src/board/gfx.ts.
 import { tileCanvas, spriteCanvas, drawText } from './gfx.ts';
-import { screenPos, DRAW_ORDER, WRAP_DY, CLIP_TOP, CLIP_BOTTOM, type HwSprite } from './spritepos.ts';
+import { screenX, screenY, DRAW_ORDER, WRAP_DY, CLIP_TOP, CLIP_BOTTOM, type HwSprite } from './spritepos.ts';
 import type { Board } from './board.ts';
 
 export const W = 224, H = 288;
@@ -29,7 +29,8 @@ class TileLayer {
   }
   update(mem: Uint8Array) {
     for (let i = 0; i < CELL_OFFSET.length; i++) {
-      const o = CELL_OFFSET[i], tile = mem[o], color = mem[0x400 + o] & 0x1f, key = (tile << 5) | color;
+      // Index video/colour RAM directly at 0x4000/0x4400 instead of allocating a subarray view each frame.
+      const o = CELL_OFFSET[i], tile = mem[0x4000 + o], color = mem[0x4400 + o] & 0x1f, key = (tile << 5) | color;
       if (this.shadow[i] === key) continue;
       this.shadow[i] = key;
       this.ctx.drawImage(tileCanvas(tile, color), (i % COLS) * 8, Math.floor(i / COLS) * 8);
@@ -52,7 +53,7 @@ const emuSlots: HwSprite[] = Array.from({ length: 8 }, () => ({ code: 0, color: 
 export function renderBoard(ctx: CanvasRenderingContext2D, b: Board, paused: boolean) {
   if (!layer) layer = new TileLayer();
   const mem = b.mem;
-  layer.update(mem.subarray(0x4000, 0x4800));
+  layer.update(mem);
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   if (b.latch[3]) {
@@ -74,11 +75,14 @@ export function renderBoard(ctx: CanvasRenderingContext2D, b: Board, paused: boo
   ctx.clip();
   for (const n of DRAW_ORDER) {
     const s = emuSlots[n];
+    const x = screenX(n, s.b0);
+    // 16x16 sprite at integer coords inside clip [0, W) x [CLIP_TOP, CLIP_BOTTOM): skip draws disjoint from the clip.
+    if (x <= -16 || x >= W) continue;
     const img = spriteCanvas(s.code, s.color);
     if (!img) continue;
-    const { x, y } = screenPos(n, s.b0, s.b1);
-    ctx.drawImage(img, x, y);
-    ctx.drawImage(img, x, y + WRAP_DY);
+    const y = screenY(s.b1), wy = y + WRAP_DY;
+    if (y + 16 > CLIP_TOP && y < CLIP_BOTTOM) ctx.drawImage(img, x, y);
+    if (wy + 16 > CLIP_TOP && wy < CLIP_BOTTOM) ctx.drawImage(img, x, wy);
   }
   ctx.restore();
   if (paused) {

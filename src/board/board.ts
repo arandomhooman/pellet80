@@ -26,6 +26,16 @@ export const LINE_T = 192, FRAME_T = 264 * LINE_T, VBL_T = 224 * LINE_T;
 export const IDLE_PC = 0x238d;
 const TRAPS_CLEAR = [0x0038, 0x03b0, 0x1600, 0x2120, 0x3ff0, 0x8000, 0x97f0];
 const TRAPS_SET = [0x3ff8];
+/** Read-only Ms. Pac-Man ROM trap table (1 = set latch, 2 = clear it); allocated lazily only when Ms. Pac-Man runs. */
+let msTrap: Uint8Array | null = null;
+function getMsTrap(): Uint8Array {
+  if (!msTrap) {
+    msTrap = new Uint8Array(0x10000);
+    for (const t0 of TRAPS_CLEAR) for (let k = 0; k < 8; k++) msTrap[t0 + k] = 2;
+    for (const t0 of TRAPS_SET) for (let k = 0; k < 8; k++) msTrap[t0 + k] = 1;
+  }
+  return msTrap;
+}
 export const WATCHDOG_FRAMES = 16;
 /** The first VBLANK edge, in CPU cycles from power-on; each later one is a frame (50,688 T) after the one before.
  *  MAME's screen starts at line 224, the start of VBLANK, so its first VBLANK comes a whole frame after power-on; and
@@ -144,11 +154,6 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
     applySpeedupPatch(pacRom, fast, origFfdPac);
     if (isMs) applySpeedupPatch(msView, fast, origFfdMs);
   };
-  const trap = new Uint8Array(0x10000);                // 1 = set the latch, 2 = clear it
-  if (isMs) {
-    for (const t0 of TRAPS_CLEAR) for (let k = 0; k < 8; k++) trap[t0 + k] = 2;
-    for (const t0 of TRAPS_SET) for (let k = 0; k < 8; k++) trap[t0 + k] = 1;
-  }
   const trapHit = (k: number) => {
     if (k === 1) {
       msLatch = 1;
@@ -226,36 +231,39 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
   /** The word the instruction being run took as its operand nn (the two bytes before PC), masked as a write is. */
   const operandWord = () => (peek((cpu.pc - 2) & 0xffff) | (peek((cpu.pc - 1) & 0xffff) << 8)) & 0x5fff;
 
-  // The Ms. Pac-Man bus checks every ROM access against the latch traps; the plain board skips that. Each opcode fetch
-  // is kept for soundCycle().
-  const bus = isMs ? {
-    read(a: number) {
-      if (a & 0x4000) return ioRead(a);
-      const k = trap[a];
-      if (k !== 0) trapHit(k);
-      return view[a];
-    },
-    fetch(a: number) {
-      let v: number;
-      if (a & 0x4000) v = ioRead(a);
-      else {
+  // The Ms. Pac-Man bus checks every ROM access against the latch traps; the plain board skips that and never allocates
+  // the 64 KB trap table. Each opcode fetch is kept for soundCycle().
+  const bus = isMs ? (() => {
+    const trap = getMsTrap();
+    return {
+      read(a: number) {
+        if (a & 0x4000) return ioRead(a);
         const k = trap[a];
         if (k !== 0) trapHit(k);
-        v = view[a];
-      }
-      op0 = op1;
-      op1 = v;
-      return v;
-    },
-    write(a: number, val: number) {
-      if (a & 0x4000) { ioWrite(a, val); return; }
-      const k = trap[a];
-      if (k !== 0) trapHit(k);
-    },
-    input: () => 0,
-    output: (p: number, val: number) => { if ((p & 0xff) === 0) vector = val; },
-    ack: () => vector,
-  } : {
+        return view[a];
+      },
+      fetch(a: number) {
+        let v: number;
+        if (a & 0x4000) v = ioRead(a);
+        else {
+          const k = trap[a];
+          if (k !== 0) trapHit(k);
+          v = view[a];
+        }
+        op0 = op1;
+        op1 = v;
+        return v;
+      },
+      write(a: number, val: number) {
+        if (a & 0x4000) { ioWrite(a, val); return; }
+        const k = trap[a];
+        if (k !== 0) trapHit(k);
+      },
+      input: () => 0,
+      output: (p: number, val: number) => { if ((p & 0xff) === 0) vector = val; },
+      ack: () => vector,
+    };
+  })() : {
     read(a: number) { return (a & 0x4000) ? ioRead(a) : pacRom[a]; },
     fetch(a: number) {
       const v = (a & 0x4000) ? ioRead(a) : pacRom[a];

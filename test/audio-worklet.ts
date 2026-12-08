@@ -7,7 +7,7 @@ import {
 } from '../src/board/worklet-core.ts';
 import { LiveSound } from '../src/stream-audio.ts';
 import { SynthRouter, type SynthOptions } from '../src/wsg-worklet.ts';
-import { N15XX_ENABLED, N15XX_LOG, N15XX_LOGGED } from '../src/mappy/n15xx-core.ts';
+import { N15XX_ENABLED, N15XX_LOG, N15XX_LOGGED, N15xxSynthCore } from '../src/mappy/n15xx-core.ts';
 
 let fails = 0;
 const check = (ok: boolean, msg: string) => { if (!ok) { fails++; console.error('FAIL', msg); } };
@@ -643,6 +643,136 @@ function logFrame(regs: ArrayLike<number>, enabled: boolean, log: readonly (read
   for (let i = 0; i < 8; i++) typed.onMessage(f15(i));
   const typedOut = pull(typed, 40);
   check(peakOf(typedOut) > 0 && same(typedOut, freshRun(games.superpac)), 'waveform rows as Uint8Array play as number rows do');
+}
+
+// 9. Resampler fast path (w1 === 0, single-phase integer-step kernel, shared kernel cache): bit-for-bit identical to
+//    the full 257-phase table[r0+i]*w0 + table[r1+i]*w1 expression at 44.1 / 48 / 96 kHz on both synth cores.
+{
+  const PHASES = 256;
+  function refResampler(rawRate: number, spf: number, rate: number) {
+    const step = rawRate / rate;
+    const cutoff = Math.min(0.46 * rate, 20000) / rawRate;
+    const half = Math.ceil(12 / (2 * cutoff)), taps = 2 * half;
+    const table = new Float32Array((PHASES + 1) * taps);
+    for (let p = 0; p <= PHASES; p++) {
+      const frac = p / PHASES;
+      let sum = 0;
+      for (let t = 0; t < taps; t++) {
+        const d = frac - (t - half + 1), u = d / half;
+        const win = Math.abs(u) >= 1 ? 0 : 0.42 + 0.5 * Math.cos(Math.PI * u) + 0.08 * Math.cos(2 * Math.PI * u);
+        const arg = 2 * cutoff * d;
+        const h = (arg === 0 ? 1 : Math.sin(Math.PI * arg) / (Math.PI * arg)) * win;
+        table[p * taps + t] = h;
+        sum += h;
+      }
+      for (let t = 0; t < taps; t++) table[p * taps + t] /= sum;
+    }
+    const buf = new Float32Array(spf + 4 * half + 8);
+    const out = new Float32Array(Math.ceil(spf / step) + 4);
+    let len = 0, bufStart = 0, next = 0, bufSilent = true;
+    return (raw: Float32Array | null): Float32Array => {
+      if (raw === null) {
+        if (bufSilent) {
+          const newLen = len + spf, lastAvail = bufStart + newLen - 1;
+          let end = next;
+          while (Math.floor(end * step) + half <= lastAvail) end++;
+          const n = end - next;
+          next = end;
+          const keepFrom = Math.max(bufStart, Math.floor(next * step) - half + 1);
+          len = newLen - (keepFrom - bufStart);
+          bufStart = keepFrom;
+          buf.fill(0, 0, len);
+          out.fill(0, 0, n);
+          return out.slice(0, n);
+        }
+        buf.fill(0, len, len + spf);
+      } else {
+        buf.set(raw, len);
+        bufSilent = false;
+      }
+      len += spf;
+      const lastAvail = bufStart + len - 1;
+      let end = next;
+      while (Math.floor(end * step) + half <= lastAvail) end++;
+      const outLen = end - next, t0 = next * step - bufStart;
+      for (let j = 0; j < outLen; j++) {
+        const t = t0 + j * step, c = Math.floor(t);
+        const pf = (t - c) * PHASES, p = Math.floor(pf), w1 = pf - p, w0 = 1 - w1;
+        const r0 = p * taps, r1 = r0 + taps, k0 = c - half + 1;
+        let s = 0;
+        if (k0 >= 0 && k0 + taps <= len) {
+          for (let i = 0; i < taps; i++) s += buf[k0 + i] * (table[r0 + i] * w0 + table[r1 + i] * w1);
+        } else {
+          for (let i = 0; i < taps; i++) {
+            const idx = k0 + i;
+            if (idx >= 0 && idx < len) s += buf[idx] * (table[r0 + i] * w0 + table[r1 + i] * w1);
+          }
+        }
+        out[j] = s;
+      }
+      next = end;
+      const keepFrom = Math.max(bufStart, Math.floor(next * step) - half + 1);
+      buf.copyWithin(0, keepFrom - bufStart, len);
+      len -= keepFrom - bufStart;
+      bufStart = keepFrom;
+      if (raw === null && spf > 2 * half + 2) bufSilent = true;
+      return out.slice(0, outLen);
+    };
+  }
+  const bitsEqual = (a: Float32Array, b: Float32Array): boolean => {
+    if (a.length !== b.length) return false;
+    const ua = new Uint32Array(a.buffer, a.byteOffset, a.length);
+    const ub = new Uint32Array(b.buffer, b.byteOffset, b.length);
+    for (let i = 0; i < ua.length; i++) if (ua[i] !== ub[i]) return false;
+    return true;
+  };
+  const spWaves = syntheticWaves.map((w, k) => w.map((x, i) => (x + i + k) & 15));
+  const word15 = (freq: number, vol: number, wave = 0) => ((freq & 0xfffff) | ((wave & 7) << 20) | ((vol & 15) << 23)) >>> 0;
+  const wsgFrames: (WsgRegTuple | WsgFrame)[] = Array.from({ length: 30 }, (_, i) => {
+    if (i === 5 || i === 6 || i === 18) return [0x2000, 0, 0, 0, 0, 0, 0, 0, 0] as const;
+    if (i % 2 === 0) return [0x1c00 + i * 97, 0x1200 + i * 53, 0x0b00, 13, 9, 5, i & 7, 1, 0] as const;
+    const R = regsOfTuple([0x2400 + i * 41, 0x1500, 0x0d00, 11, 7, 4, i & 7, 0, 1]);
+    return logFrame(R, true, [[100 + i * 20, 0x15, 11], [1500, 0x1a, 7]]);
+  });
+  const n15Frames = Array.from({ length: 30 }, (_, i) => {
+    const f = new Uint32Array(N15XX_LOG + (i % 2 === 0 ? 0 : 2));
+    if (i === 5 || i === 6 || i === 18) { f[0] = 0; return f; }
+    f[0] = N15XX_ENABLED | (i % 2 === 0 ? 0 : N15XX_LOGGED | (2 << 8));
+    f[1] = word15(7000 + i * 311, 14, i & 7);
+    f[3] = word15(13000 + i * 197, 10, (i + 2) & 7);
+    if (i % 2 !== 0) {
+      f[N15XX_LOG] = ((250 << 16) | (3 << 8) | 14) >>> 0;
+      f[N15XX_LOG + 1] = ((1800 << 16) | (19 << 8) | 10) >>> 0;
+    }
+    return f;
+  });
+  const checkCore = <F>(label: string, core: WsgSynthCore | N15xxSynthCore, rawRate: number, spf: number, rate: number, frames: F[]) => {
+    const ref = refResampler(rawRate, spf, rate);
+    const rawArr = (core as unknown as { raw: Float32Array }).raw;
+    let total = 0, nonZero = 0, bad = 0;
+    for (const f of frames) {
+      // sentinel in raw to detect whether synth() wrote samples or returned false (silent)
+      rawArr[0] = NaN;
+      const got = (core as unknown as { renderFrame(x: F): Float32Array }).renderFrame(f);
+      const silent = Number.isNaN(rawArr[0]) || (rawArr.every((x) => x === 0) && got.every((x) => x === 0));
+      const want = ref(silent ? null : rawArr);
+      if (!bitsEqual(got, want)) bad++;
+      total += got.length;
+      for (let i = 0; i < got.length; i++) if (got[i] !== 0) nonZero++;
+    }
+    check(bad === 0 && total > 10000 && nonZero > 5000,
+      `${label}: bit-identical to reference resampler across ${total} samples (${bad} differing frames)`);
+  };
+  // Test 48 kHz first, then 96 kHz, then 44.1 kHz (checks single-phase cache never shadows full-phase cache).
+  for (const rate of [48000, 96000, 44100]) {
+    checkCore(`WsgSynthCore @ ${rate} Hz`, new WsgSynthCore(rate, 4, 9, syntheticWaves), 96000, 1584, rate, wsgFrames);
+    checkCore(`N15xxSynthCore @ ${rate} Hz (raw 96k)`, new N15xxSynthCore(rate, 4, 9, spWaves), 96000, 1584, rate, n15Frames);
+    checkCore(`N15xxSynthCore @ ${rate} Hz (raw 192k)`, new N15xxSynthCore(rate, 4, 9, spWaves, { rawRate: 192000 }), 192000, 3168, rate, n15Frames);
+  }
+  const shared = new SynthRouter(48000, { synth: 'n15xx', waves: syntheticWaves, n15xx: spWaves });
+  const kw = (shared.wsg as unknown as { k: object }).k;
+  const kn = (shared.n15xx as unknown as { k: object }).k;
+  check(kw === kn, 'SynthRouter shares the built resampler kernel between WSG and 15XX');
 }
 
 console.log(fails ? `${fails} failures` : 'AUDIO WORKLET OK');

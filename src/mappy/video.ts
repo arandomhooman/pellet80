@@ -278,10 +278,12 @@ export class MappyVideo {
       const c0 = ram[SPRITE_C + 2 * i], c1 = ram[SPRITE_C + 2 * i + 1];
       if (c1 & 2) continue;
       const sizex = (c0 >> 2) & 1, sizey = (c0 >> 3) & 1;
-      let fx = c0 & 1, fy = (c0 >> 1) & 1;
-      if (flip) { fx ^= 1; fy ^= 1; }
       const sx = ram[SPRITE_B + 2 * i + 1] + ((c1 & 1) << 8) - 40;
       const sy = ((257 - ram[SPRITE_B + 2 * i] - 16 * sizey) & 0xff) - 32;
+      // The sprite's cells span [sx, sx + (16 << sizex)) x [sy, sy + (16 << sizey)); skip when wholly off the 288x224 native screen.
+      if (sx >= 288 || sx + (16 << sizex) <= 0 || sy >= 224 || sy + (16 << sizey) <= 0) continue;
+      let fx = c0 & 1, fy = (c0 >> 1) & 1;
+      if (flip) { fx ^= 1; fy ^= 1; }
       const base = ram[SPRITE_A + 2 * i] & ~sizex & ~(sizey << 1);
       const pens = (ram[SPRITE_A + 2 * i + 1] & 0x3f) << 2;
       for (let y = 0; y <= sizey; y++) {
@@ -302,11 +304,13 @@ export class MappyVideo {
     if (x0 >= x1 || y0 >= y1) return;
     const spr = this.gfx.sprites, lookup = this.gfx.spriteColor, src = code << 8;
     const tiles = this.tilePixels, prio = this.tilePriority, rgba = this.spriteRgba;
+    // Exact index step: ((fy ? 15 - y : y) << 4) advances by -16 or +16 per y step.
+    const row0 = src + ((fy ? 15 - y0 : y0) << 4), rowStep = fy ? -16 : 16;
     for (let x = x0; x < x1; x++) {
-      const sxx = fx ? 15 - x : x;
+      let r = row0 + (fx ? 15 - x : x);
       let p = (nx + x) * VIDEO_W + 223 - (ny + y0);
-      for (let y = y0; y < y1; y++, p--) {
-        const pen = pens | spr[src + ((fy ? 15 - y : y) << 4) + sxx];
+      for (let y = y0; y < y1; y++, p--, r += rowStep) {
+        const pen = pens | spr[r];
         const l = lookup[pen];
         if (l === 15) continue;
         out[p] = l > 1 && prio[p] ? tiles[p] : rgba[pen];

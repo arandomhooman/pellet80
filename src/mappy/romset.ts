@@ -110,8 +110,29 @@ export function buildMappyPack(kind: MappyKind, settings: Pick<Settings, 'spVers
   };
 }
 
+interface CrcCacheEntry { chips: Uint8Array[]; crc: number }
+const crcCache = new Map<string, CrcCacheEntry>();
+
+function chipsMatch(cached: readonly Uint8Array[], layout: Layout, pool: ChipPool): boolean {
+  const n = layout.main.length;
+  if (cached.length !== n + 1 || cached[n] !== pool[layout.sub]) return false;
+  for (let i = 0; i < n; i++) if (cached[i] !== pool[layout.main[i][0]]) return false;
+  return true;
+}
+
 /** CRC-32 of the program image `kind` would run from these chips and settings, or 0 when no version is complete. */
 export function mappyRomCrc(kind: MappyKind, settings: Pick<Settings, 'spVersion'>, pool: ChipPool): number {
   const version = mappyVersion(kind, settings, pool);
-  return version ? program(LAYOUTS[kind][version]!, pool).romCrc : 0;
+  if (!version) return 0;
+  const key = kind === 'pacnpal' ? 'pacnpal' : version;
+  const layout = LAYOUTS[kind][version]!;
+  // Keyed by the exact program chip buffers so repeated picker redraws skip the 52 KB copy + 28 KB CRC while changed
+  // or synthetic chip pools recompute a fresh value.
+  const hit = crcCache.get(key);
+  if (hit && chipsMatch(hit.chips, layout, pool)) return hit.crc;
+  const crc = program(layout, pool).romCrc;
+  const chips = layout.main.map(([id]) => pool[id]!);
+  chips.push(pool[layout.sub]!);
+  crcCache.set(key, { chips, crc });
+  return crc;
 }

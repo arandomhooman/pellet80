@@ -81,11 +81,22 @@ export function isWsgLogFrame(d: unknown): d is WsgFrame {
 
 interface Kernel { half: number; taps: number; table: Float32Array }
 
-function buildKernel(cutoff: number): Kernel {
+const kernelCache = new Map<string, Kernel>();
+
+/** Build (or reuse) a windowed-sinc polyphase kernel. When `singlePhase` is set (integer resampling step, e.g. 48/96 kHz),
+ *  `t` is always an integer so only phase 0 is ever read; otherwise all `PHASES + 1` rows are built. */
+function getKernel(cutoff: number, singlePhase: boolean): Kernel {
+  const fullKey = `${cutoff}:1`;
+  const full = kernelCache.get(fullKey);
+  if (full) return full;
+  const key = singlePhase ? `${cutoff}:0` : fullKey;
+  const cached = kernelCache.get(key);
+  if (cached) return cached;
   const half = Math.ceil(12 / (2 * cutoff));   // 12 zero crossings each side
   const taps = 2 * half;
-  const table = new Float32Array((PHASES + 1) * taps);
-  for (let p = 0; p <= PHASES; p++) {
+  const lastPhase = singlePhase ? 0 : PHASES;
+  const table = new Float32Array((lastPhase + 1) * taps);
+  for (let p = 0; p <= lastPhase; p++) {
     const frac = p / PHASES;
     let sum = 0;
     for (let t = 0; t < taps; t++) {
@@ -99,7 +110,9 @@ function buildKernel(cutoff: number): Kernel {
     }
     for (let t = 0; t < taps; t++) table[p * taps + t] /= sum;
   }
-  return { half, taps, table };
+  const kernel: Kernel = { half, taps, table };
+  kernelCache.set(key, kernel);
+  return kernel;
 }
 
 /** The machinery every sound chip shares: frames of type F queue up, each is synthesized at the chip's raw rate by
@@ -138,7 +151,7 @@ export abstract class StreamCore<F> {
     this.spf = spf;
     this.step = rawRate / this.rate;
     const cutoff = Math.min(0.46 * this.rate, 20000) / rawRate;
-    this.k = buildKernel(cutoff);
+    this.k = getKernel(cutoff, Number.isInteger(this.step));
     this.raw = new Float32Array(spf);
     this.buf = new Float32Array(spf + 4 * this.k.half + 8);
     this.frameOut = new Float32Array(Math.ceil(spf / this.step) + 4);
@@ -234,14 +247,27 @@ export abstract class StreamCore<F> {
     for (let j = 0; j < outLen; j++) {
       const t = t0 + j * this.step, c = Math.floor(t);
       const pf = (t - c) * PHASES, p = Math.floor(pf), w1 = pf - p, w0 = 1 - w1;
-      const r0 = p * taps, r1 = r0 + taps, k0 = c - half + 1;
+      const r0 = p * taps, k0 = c - half + 1;
       let s = 0;
-      if (k0 >= 0 && k0 + taps <= len) {
-        for (let i = 0; i < taps; i++) s += buf[k0 + i] * (table[r0 + i] * w0 + table[r1 + i] * w1);
+      if (w1 === 0) {
+        // Exact shortcut: kernel taps are finite and s starts at +0, so table[r0+i]*1 + table[r1+i]*0 equals table[r0+i] bit-for-bit.
+        if (k0 >= 0 && k0 + taps <= len) {
+          for (let i = 0; i < taps; i++) s += buf[k0 + i] * table[r0 + i];
+        } else {
+          for (let i = 0; i < taps; i++) {
+            const idx = k0 + i;
+            if (idx >= 0 && idx < len) s += buf[idx] * table[r0 + i];
+          }
+        }
       } else {
-        for (let i = 0; i < taps; i++) {
-          const idx = k0 + i;
-          if (idx >= 0 && idx < len) s += buf[idx] * (table[r0 + i] * w0 + table[r1 + i] * w1);
+        const r1 = r0 + taps;
+        if (k0 >= 0 && k0 + taps <= len) {
+          for (let i = 0; i < taps; i++) s += buf[k0 + i] * (table[r0 + i] * w0 + table[r1 + i] * w1);
+        } else {
+          for (let i = 0; i < taps; i++) {
+            const idx = k0 + i;
+            if (idx >= 0 && idx < len) s += buf[idx] * (table[r0 + i] * w0 + table[r1 + i] * w1);
+          }
         }
       }
       y[j] = s;
