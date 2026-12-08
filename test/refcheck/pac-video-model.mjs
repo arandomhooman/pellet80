@@ -111,7 +111,7 @@ const copyLayer = (l) => ({ idx: l.idx.slice(), src: l.src.slice(), pen: l.pen.s
 
 /** draw_sprites over `layer` (changed in place): slots 7..3, then 2..0 with m_xoffsethack, each at sx and sx - 256,
  *  clipped to native x 16-271. Returns what each slot did. */
-export function drawSprites(gfx, pal, ram, io, layer, abl = {}) {
+function drawSprites(gfx, pal, ram, io, layer, abl = {}) {
   const out = [];
   for (const s of abl.order ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0]) {
     const offs = 2 * s, a = ram[0xff0 + offs], colorByte = ram[0xff0 + offs + 1], color = colorByte & 0x1f;

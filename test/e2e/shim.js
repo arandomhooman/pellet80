@@ -219,7 +219,7 @@
 
   // dev builds: the app does Object.assign(window, { sound }); wrap the driver's methods as it arrives
   const SOUND_METHODS = ['unlock', 'setMuted', 'setVolume', 'setWaves', 'set15xx', 'openStream', 'flushStream',
-    'stopAll', 'suspend', 'resume', 'setHidden'];
+    'suspend', 'resume', 'setHidden'];
   let soundObj;
   Object.defineProperty(window, 'sound', {
     configurable: true,

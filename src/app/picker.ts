@@ -70,7 +70,6 @@ export function syncPickerUi() {
     b.classList.toggle('last', ready && kind === lastGame);
     b.classList.toggle('empty', !ready);
     if (tag) {
-      tag.hidden = false;
       tag.className = 'pick-tag' + (level ? ' saved' : ready ? ' ok' : partial ? ' part' : '');
       tag.textContent = level ? `READY · LVL ${level} SAVED`
         : ready ? 'READY'
@@ -88,7 +87,6 @@ export function syncPickerUi() {
 }
 
 export function showPicker() {
-  sound.stopAll();
   sound.flushStream();
   sound.suspend();
   quitConfirm.disarm();

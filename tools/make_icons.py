@@ -79,7 +79,7 @@ def sample_fg(u, v):
     return (0, 0, 0, 0.0)
 
 
-def render(size, to_units, bg_shape=None):
+def render(size, to_units, bg_shape):
     rows, n = [], 6
     for y in range(size):
         row = bytearray([0])
@@ -90,7 +90,7 @@ def render(size, to_units, bg_shape=None):
             for ox, oy in ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0), (0.5, 0.5)):
                 u, v = to_units(x + ox), to_units(y + oy)
                 fg = sample_fg(u, v)
-                bg = 1.0 if (bg_shape is None or bg_shape(u, v)) else 0.0
+                bg = 1.0 if bg_shape(u, v) else 0.0
                 probes.append((fg, bg))
             if all(p == probes[0] for p in probes):
                 samples = [probes[0]]
@@ -100,21 +100,15 @@ def render(size, to_units, bg_shape=None):
                     for j in range(n):
                         u, v = to_units(x + (i + 0.5) / n), to_units(y + (j + 0.5) / n)
                         fg = sample_fg(u, v)
-                        bg = 1.0 if (bg_shape is None or bg_shape(u, v)) else 0.0
+                        bg = 1.0 if bg_shape(u, v) else 0.0
                         samples.append((fg, bg))
             inv = 1.0 / len(samples)
             for (fr, fg_c, fb, fa), bg in samples:
-                if bg_shape is None:
-                    a_acc += fa
-                    r_acc += fr * fa
-                    g_acc += fg_c * fa
-                    b_acc += fb * fa
-                else:
-                    oa = fa + bg * (1.0 - fa)
-                    a_acc += oa
-                    r_acc += fr * fa + BLACK[0] * bg * (1.0 - fa)
-                    g_acc += fg_c * fa + BLACK[1] * bg * (1.0 - fa)
-                    b_acc += fb * fa + BLACK[2] * bg * (1.0 - fa)
+                oa = fa + bg * (1.0 - fa)
+                a_acc += oa
+                r_acc += fr * fa + BLACK[0] * bg * (1.0 - fa)
+                g_acc += fg_c * fa + BLACK[1] * bg * (1.0 - fa)
+                b_acc += fb * fa + BLACK[2] * bg * (1.0 - fa)
             a = a_acc * inv
             if a > 1e-6:
                 px = (

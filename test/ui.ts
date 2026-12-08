@@ -145,7 +145,7 @@ function rowFits(k: keyof Settings, value: string, w: number): boolean {
       }
     }
   }
-  // The Super Pac-Man board's switches, as MAME names them (SPEC 6)
+  // The Super Pac-Man board's switches, as MAME names them
   check(valueLabel('spVersion', 'namco') === 'NAMCO' && valueLabel('spVersion', 'midway') === 'MIDWAY', 'VERSION');
   check(valueLabel('spCoinage', '1c7c') === '1 COIN 7 CREDITS' && valueLabel('ppCoinage', '3c1c') === '3 COINS 1 CREDIT',
     `Super Pac-Man board COINAGE (${valueLabel('spCoinage', '1c7c')}, ${valueLabel('ppCoinage', '3c1c')})`);

@@ -98,6 +98,7 @@ export function wireBarButtons() {
 /** Keys for desktop testing: R is SKIP, P is PAUSE / RESUME, M is SOUND, Escape is Android Back, 5 is COIN, 1 and 2
  *  are the start buttons (held like them), X is the game's button. The steering keys are in src/input.ts. */
 export function wireKeyboard() {
+  const KEY_SWITCH: Record<string, Switch> = { '5': 'coin', '1': 'start1', '2': 'start2' };
   addEventListener('keydown', (e) => {
     // SKIP only where its button shows (in play, RACK TEST fitted): a press kept from a paused game or from under a
     // screen would skip the level on the first frames after it
@@ -108,12 +109,6 @@ export function wireKeyboard() {
       setPaused(!session.paused);
     }
     if ((e.key === 'm' || e.key === 'M') && !e.repeat && !overlayOpen() && !muteBtn.hidden) toggleMute();
-  });
-  addEventListener('keyup', (e) => {
-    if (e.key === 'x' || e.key === 'X') releaseButton(BUTTON_KEY);
-  });
-  const KEY_SWITCH: Record<string, Switch> = { '5': 'coin', '1': 'start1', '2': 'start2' };
-  addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !e.repeat) {
       handleBack();
       return;
@@ -122,6 +117,7 @@ export function wireKeyboard() {
     if (k && !e.repeat && !overlayOpen() && !SWITCH_BUTTON[k].hidden) pressSwitch(k);
   });
   addEventListener('keyup', (e) => {
+    if (e.key === 'x' || e.key === 'X') releaseButton(BUTTON_KEY);
     const k = KEY_SWITCH[e.key];
     if (k) releaseSwitch(k);
   });

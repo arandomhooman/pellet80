@@ -57,8 +57,7 @@ const PICKER_PATIENCE_MS = 2000;
     await atMost(document.fonts.load('8px "Press Start 2P"').catch(() => undefined), PICKER_PATIENCE_MS);
     await roms;
     showPicker();
-    syncUi();
-    resize();
+    syncUi();   // its first call lays the page out (applyPadSetting: no PAD shown on the page yet)
   } finally {
     document.body.classList.remove('booting');   // the picker now covers the controller
   }

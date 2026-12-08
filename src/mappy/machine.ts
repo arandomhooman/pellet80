@@ -504,6 +504,14 @@ export class MappyMachine implements Machine {
     this.step();
   }
 
+  /** Start switch k (0: 1P, 1: 2P) is closed this frame: held, or still within its shortest press (heldMin, counted
+   *  down here). */
+  private startHeld(k: 0 | 1): boolean {
+    const on = (this.held & (k + 1)) !== 0 || this.heldMin[k] > 0;
+    if (this.heldMin[k] > 0) this.heldMin[k]--;
+    return on;
+  }
+
   /** Set the board's switches for the next frame from the machine's. */
   protected applyInputs() {
     const b = this.board, i = b.inputs, s = this.settings;
@@ -563,13 +571,8 @@ export class MappyMachine implements Machine {
         this.startPlayers = 0;
       }
     }
-    const held = (k: 0 | 1) => {
-      const on = (this.held & (k + 1)) !== 0 || this.heldMin[k] > 0;
-      if (this.heldMin[k] > 0) this.heldMin[k]--;
-      return on;
-    };
-    i.start1 = held(0) || start === 1;
-    i.start2 = held(1) || start === 2;
+    i.start1 = this.startHeld(0) || start === 1;
+    i.start2 = this.startHeld(1) || start === 2;
     i.service = this.service;
     i.cocktail = s.cocktail;
     const dips = this.kind === 'pacnpal' ? pacnpalDips(s) : superpacDips(s, this.skipT >= 0);

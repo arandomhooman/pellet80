@@ -154,7 +154,6 @@ export class LiveSound {
 
   /** Clear queued register frames and resampler history (game switch, reset, unmute). */
   flushStream() { this.streamNode?.port.postMessage('flush'); }
-  stopAll() { this.flushStream(); }
 
   /** Paused or on the game picker: hold sound suspended until resume(). */
   suspend() {

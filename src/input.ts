@@ -270,12 +270,11 @@ export function setupInput(
     if (d !== -1) onDir(d);
   };
 
-  const dirAtPoint = (x: number, y: number, allowCenterFallback: boolean): Dir | -1 => {
+  const dirAtPoint = (x: number, y: number): Dir | -1 => {
     for (const b of btns) {
       const r = b.getBoundingClientRect();
       if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return Number(b.dataset.dir) as Dir;
     }
-    if (!allowCenterFallback) return -1;
     const r = dpad.getBoundingClientRect();
     const cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
     const dx = x - cx, dy = y - cy;
@@ -292,12 +291,12 @@ export function setupInput(
     padPid = e.pointerId;
     try { dpad.setPointerCapture(e.pointerId); } catch { /* unsupported */ }
     const hitBtn = (e.target as Element | null)?.closest<HTMLElement>('[data-dir]');
-    const d = hitBtn ? (Number(hitBtn.dataset.dir) as Dir) : dirAtPoint(e.clientX, e.clientY, true);
+    const d = hitBtn ? (Number(hitBtn.dataset.dir) as Dir) : dirAtPoint(e.clientX, e.clientY);
     if (d !== -1) setActivePad(d);
   });
   dpad.addEventListener('pointermove', (e) => {
     if (e.pointerId !== padPid) return;
-    const d = dirAtPoint(e.clientX, e.clientY, true);
+    const d = dirAtPoint(e.clientX, e.clientY);
     if (d !== -1) setActivePad(d);
   });
   const endPad = (e: PointerEvent) => {

@@ -41,8 +41,9 @@ body.crt #screen { filter: contrast(1.06) brightness(1.06); }
 body.crtgl #crtgl { display: block; }
 body.crtgl #screen { visibility: hidden; }
 /* One row that fits phones from 320 CSS px: buttons at least 48 px tall, with real gaps; font, padding and gaps shrink
-   with the width. The two .gap spacers split it into three zones (left: TEST / SKIP, middle: QUIT or COIN 1P 2P,
-   right: SET SOUND PAUSE), so the destructive buttons sit far from PAUSE / RESUME. src/ui.ts picks the buttons. */
+   with the width. The two .gap spacers split it into three zones (left: GAME / TEST / SKIP, middle: QUIT or COIN 1P
+   2P CONT, right: SET SOUND PAUSE), so the destructive buttons sit far from PAUSE / RESUME. src/ui.ts picks the
+   buttons. */
 #bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px min(8px, 1.6vw); width: 100%; flex: none;
   padding: 6px min(8px, 1.5vw); box-sizing: border-box;
@@ -185,10 +186,10 @@ body.land.nopad.hasfire #pad { display: grid; }
 #dip[hidden], #roms[hidden] { display: none; }
 #dip h1, #roms h1 { font-size: 13px; color: #ffff00; margin: 0 0 14px; font-weight: normal; }
 #dip h2, #roms h2 { font-size: 11px; color: #ffff00; margin: 22px 0 12px; font-weight: normal; }
-#dip .row, #roms .row { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+#dip .row { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
 #dip .row[hidden] { display: none; }
 /* the "?" follows its label; the value button sits at the right edge */
-#dip .label, #roms .label { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+#dip .label { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 #dip .ask { margin-right: auto; }
 #dip button, #roms button {
   font: inherit; font-size: min(10px, 2.5vw); color: #dedeff; background: #000;
@@ -200,7 +201,7 @@ body.land.nopad.hasfire #pad { display: grid; }
 #dip .ask { width: 40px; height: 40px; padding: 0; color: #47b8ff; }
 #dip .ask.open { border-color: #47b8ff; background: #47b8ff; color: #000; }
 #dip .val { min-width: min(140px, 34vw); min-height: 44px; }
-#dip .help, #roms .help { font-size: min(9px, 2.3vw); line-height: 1.8; color: #47b8ff; margin: -2px 0 14px; }
+#dip .help { font-size: min(9px, 2.3vw); line-height: 1.8; color: #47b8ff; margin: -2px 0 14px; }
 #dip .help[hidden] { display: none; }
 /* a value picked from a list (Super Pac-Man's DIFFICULTY): the list opens under the row, one wide button per value,
    the value in use filled in */
@@ -307,11 +308,9 @@ body.land.nopad.hasfire #pad { display: grid; }
   #byoTools { max-width: 520px; }
   #picker .pick-inner > button { width: calc((100% - 20px) / 3); min-height: 54px; }
 }
-#picker .pick-inner > button[hidden] { display: none; }
 #picker .pick-inner > button.last { border-color: #ffff00; box-shadow: 0 0 10px #ffff00; }
 #picker .pick-inner > button.empty { border-style: dashed; opacity: .72; }
 #picker .pick-tag { font-size: min(8.5px, 2.2vw); letter-spacing: 0.4px; color: #47b8ff; }
-#picker .pick-tag[hidden] { display: none; }
 #picker .pick-tag.ok { color: #00ff00; }
 #picker .pick-tag.part { color: #ffb851; }
 #picker .pick-tag.saved { color: #ffff00; }
