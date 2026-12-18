@@ -1,16 +1,30 @@
-Small offline Android emulator for two Namco / Midway arcade boards from 1980-1983:
-- Pac-Man board: Pac-Man, Ms. Pac-Man, Pac-Man Plus
-- Super Pac-Man board: Super Pac-Man (Namco and Midway versions), Pac & Pal
+Pellet80 emulates six Namco and Midway arcade games from 1980–1983 on Android. Bring your own MAME or FBNeo arcade ROM ZIPs. No games are included.
 
-Features:
-- The original programs on emulated hardware: one Z80 with 3-voice WSG sound, and two 6809s with the 8-voice Namco 15XX
-- Cabinet DIP switches and persistent high scores
-- Per-game speedup mod for the Pac-Man board's games (pacfast.6f)
-- Auto-save and instant resume
-- Swipe controls, optional D-pad, a SPEED / FIRE button for Super Pac-Man and Pac & Pal, Bluetooth/USB gamepads, and landscape tablet layout
-- Optional scanlines or a CRT shader, whole-number pixel scaling, and haptics at three strengths
-- Offline only (no INTERNET permission, no ads, no analytics)
+To play, tap IMPORT ROM (.ZIP), choose your files and select a game marked READY. Tap COIN once per player at the default settings, then choose 1P or 2P. Two players take turns on the same device.
 
-Bring your own MAME / FBNeo ROM zips (pacman.zip, mspacman.zip, pacplus.zip, superpac.zip, superpacm.zip, pacnpal.zip; split sets may also need puckman.zip, and superpacm.zip needs superpac.zip). No copyrighted ROMs, graphics, or audio are included.
+Supported games
 
-Unofficial open-source project, not affiliated with Bandai Namco Entertainment Inc.
+• Pac-Man (pacman.zip)
+• Ms. Pac-Man (mspacman.zip)
+• Pac-Man Plus (pacplus.zip)
+• Super Pac-Man (superpac.zip for Namco or superpacm.zip for Midway)
+• Pac & Pal (pacnpal.zip)
+• Jr. Pac-Man (jrpacman.zip, Bally Midway 11/9/83)
+
+Keep the files zipped. Split sets may need shared chips from another ZIP. For the first three games, check pacman.zip and puckman.zip. A split Midway Super Pac-Man set needs superpac.zip. Open ROMS to see which chips are missing.
+
+Controls and display
+
+• Swipe or slide across the D-pad. Move it to either side or hide it.
+• Use SPEED in Super Pac-Man and FIRE in Pac & Pal.
+• Play and navigate menus with a Bluetooth or USB gamepad. If the active controller disconnects, play pauses.
+• Choose sharp pixels, scanlines or a CRT effect. Use landscape controls on tablets and handhelds.
+• Adjust cabinet switches, swipe sensitivity, sound and haptics.
+
+Saves and scores
+
+• Continue a saved game from the frame you left. Each Super Pac-Man version has its own save.
+• Track your personal best even below the cabinet’s starting score. Super Pac-Man and Pac & Pal also remember initials for the top five scores.
+• Export settings, scores and initials to a JSON file. Import keeps higher local scores. ROMs and games in progress stay on the device.
+
+Pellet80 works offline with no INTERNET permission, ads or analytics. This independent open-source project is unaffiliated with Bandai Namco Entertainment Inc.

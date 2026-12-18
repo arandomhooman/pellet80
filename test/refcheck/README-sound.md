@@ -1,4 +1,10 @@
-# Sound reference check (Super Pac-Man board, Namco 15XX)
+# Sound reference checks
+
+The [board comparison guide](../lockstep/README.md) covers CPU and register timing. These checks measure
+the waveforms produced from those register writes. The WSG measurements below cover Pac-Man, Ms. Pac-Man
+and Pac-Man Plus. Jr. Pac-Man uses the same synthesizer but has no dedicated recording in that set.
+
+## Super Pac-Man and Pac & Pal (Namco 15XX)
 
 `sound.mjs` checks the 15XX synthesizer in `src/mappy/n15xx-core.ts`, which `src/mappy/sound.ts` feeds, against
 MAME 0.289. It reads the user's ROM zips and reference dumps made with MAME, which may not enter the repo, and

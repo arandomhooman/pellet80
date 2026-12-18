@@ -1,10 +1,40 @@
-# Lockstep check of the Super Pac-Man board against MAME
+# Arcade board and machine checks
+
+Run the commands from the repository root after `npm ci`. Keep ROMs and MAME recordings outside the checkout.
+The machine checks exercise the app’s emulators with your arcade programs. The lockstep checks also need
+per-frame reference dumps from MAME 0.289.
+
+| Game | Without reference dumps | With MAME recordings |
+| --- | --- | --- |
+| Pac-Man, Ms. Pac-Man, Pac-Man Plus | [test/machine.ts](../machine.ts) checks the machine interface with synthetic data. | [pac.ts](#the-pac-man-board) compares the Z80 board frame by frame. |
+| Super Pac-Man (Namco and Midway), Pac & Pal | [machine.ts](#machine-check) checks gameplay and saves. | [lockstep.ts](#the-super-pac-man-board) compares the two 6809 CPUs and the board. |
+| Jr. Pac-Man | [jrpacman.mjs](#jr-pac-man) checks the scrolling board. | The original reference run is documented below. |
+
+## Jr. Pac-Man
+
+Use a complete Bally Midway 11/9/83 set. Pass the **ZIP file** itself for this check.
+
+```sh
+node test/lockstep/jrpacman.mjs ../roms/jrpacman.zip
+```
+
+The [script](jrpacman.mjs) checks the program CRC, boot, coins, one-player play, scrolling and high-score
+digits. It restores a snapshot into a second machine and feeds both the same turns, checking for divergence.
+It also checks two-player screen rotation, game over, free play and rack advance. To exercise the extra-life
+event it starts one dot short of 10,000 and checks for one new life and one event. Success prints `JR MACHINE OK`.
+
+This script needs no reference dumps. The separate MAME 0.289 comparison sampled 11 matching images and
+2,100 frame boundaries. Eight boundaries differed by one RAM byte each. MAME performed each write within
+13 CPU cycles of the boundary, while Pellet80 completes the instruction before capturing the frame.
+See the [ROM-free rendering checks](../refcheck/README-video.md#jr-pac-man) for coverage of the scroll and bank registers.
+
+## The Super Pac-Man board
 
 `lockstep.ts` runs the board in `src/mappy/board.ts` on the real ROMs next to per-frame dumps that MAME 0.289 made of
 the same scenario, and compares the two after every frame. The ROM zips and the MAME dumps stay outside the
 repository.
 
-## Run
+### Run
 
 From the repository root:
 
@@ -37,7 +67,7 @@ node test/lockstep/lockstep.ts --roms <dir with the ROM zips> --dumps <dumps dir
 It ends with `LOCKSTEP OK` (exit 0) when every frame of every scenario matches, or `LOCKSTEP FAILED` (exit 1), also
 when it finds no scenario. Wrong arguments exit 2.
 
-## What it compares
+### What it compares
 
 Every frame, the tool compares main CPU RAM, the shared RAM, the 15XX sound registers and both I/O chips byte for
 byte. It also compares the latch, IRQ masks, flip screen, watchdog counter, DIP multiplexer, sound enable, the I/O
@@ -50,7 +80,7 @@ MAME's log to the cycle.
 
 For `--snapshot-at`, pick n after the sub CPU leaves reset. `--perf` prints the first frame where both CPUs run.
 
-## Everything that was checked
+### Everything that was checked
 
 Every reference is MAME 0.289 running the same ROMs.
 
@@ -73,9 +103,12 @@ Every reference is MAME 0.289 running the same ROMs.
 - In the e2e walk, the Super Pac-Man board's games show the same RAM, sound frames and timing as in v1.1.0, before
   the Pac-Man board was brought in line with MAME. That board's own check is in "The Pac-Man board" below.
 
-## Machine check
+### Machine check
 
-`machine.ts` plays the three sets through the app's machine and checks its rules on the real programs. With `--dumps`
+`machine.ts` plays the three sets through the app's machine and checks its rules on the real programs.
+Keep `superpac.zip`, `superpacm.zip` and `pacnpal.zip` in the same directory even when selecting a single
+set with `--set`. The import checks expect a split Midway ZIP with just its three unique chips.
+With `--dumps`
 it also uses the recordings `<set>-play`, `-attract`, `-coin23` and `-rack`. It prints `MACHINE TOOL OK` (exit 0)
 or a count of failures (exit 1).
 

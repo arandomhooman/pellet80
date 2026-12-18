@@ -1,1 +1,1 @@
-Offline emulator for 5 Pac-Man arcade games, 1980-83 (bring your own MAME ROMs)
+Play six Pac-Man arcade games offline with your own MAME or FBNeo ROMs

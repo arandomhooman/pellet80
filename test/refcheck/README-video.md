@@ -1,4 +1,18 @@
-# Video reference check (Super Pac-Man board)
+# Video checks
+
+For the per-frame CPU and memory checks, see the [board comparison guide](../lockstep/README.md).
+
+## Jr. Pac-Man
+
+Run `node test/jr-video.ts` from the repository root, or run it as part of `npm test`.
+[The test](../jr-video.ts) renders six 224 × 288 images using synthetic chip data. It checks the CRC32
+of the RGB pixels after changing the scroll position, palette, lookup table, tile and sprite banks,
+background priority and screen orientation. A pass prints `JR VIDEO OK`.
+
+These six images are regression fixtures. The [separate arcade ROM check](../lockstep/README.md#jr-pac-man)
+exercises an actual game, and the same section records the results of the original MAME comparison.
+
+## Super Pac-Man and Pac & Pal
 
 `video.mjs` renders frames with `src/mappy/video.ts` and compares them pixel by pixel with MAME 0.289's own
 screenshots of the same frames. It needs the user's ROM zips and reference dumps made with MAME, which may not enter
