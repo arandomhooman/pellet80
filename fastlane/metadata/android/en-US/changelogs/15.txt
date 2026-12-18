@@ -1,0 +1,6 @@
+- Added Jr. Pac-Man with scrolling mazes. Bring your own jrpacman.zip.
+- The picker shows personal bests and separate Super Pac-Man saves for Namco and Midway.
+- Super Pac-Man and Pac & Pal remember top-five initials.
+- Export settings and scores to JSON. Import keeps higher local scores. ROMs and games in progress stay on the device.
+- Navigate menus with a gamepad. Losing the active controller pauses play.
+- Improved arcade timing, sound and score handling.

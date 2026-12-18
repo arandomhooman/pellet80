@@ -12,9 +12,9 @@ Pellet80 is an offline Android emulator for six Namco and Midway arcade games fr
 
 ## Install
 
-Download the signed APK from [GitHub Releases](https://github.com/arandomhooman/pellet80/releases) or use [Obtainium](https://obtainium.imranr.dev/). Pellet80 requires Android 7.0 or later and an up-to-date Android System WebView.
+Download the signed APK from [GitHub Releases](https://github.com/arandomhooman/pellet80/releases/latest) or use [Obtainium](https://obtainium.imranr.dev/). Pellet80 requires Android 7.0 or later and an up-to-date Android System WebView.
 
-**Missing Jr. Pac-Man?** The five-game [v1.1.0 tag](https://github.com/arandomhooman/pellet80/tree/v1.1.0) and early six-game builds share a version number. [Build this checkout](#build) to get all six games.
+**Upgrading from v1.1.0?** Install [v1.2.0](https://github.com/arandomhooman/pellet80/releases/tag/v1.2.0) or later over your existing app to keep your ROMs, settings and saves. To add Jr. Pac-Man, import your own `jrpacman.zip`.
 
 <a href="https://apps.obtainium.imranr.dev/redirect.html?r=obtainium://add/https://github.com/arandomhooman/pellet80"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="54" /></a>
 
