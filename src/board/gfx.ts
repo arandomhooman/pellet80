@@ -14,16 +14,18 @@ export function setGfxPack(pack: GfxPack) {
 }
 
 /** One 8x8 tile in colour code (colour RAM byte & 0x1F). Pen 0 is black, opaque like the hardware. */
-export function tileCanvas(code: number, color: number): HTMLCanvasElement {
-  const key = (code << 5) | (color & 0x1f);
+export function tileCanvas(code: number, color: number, transparent = false): HTMLCanvasElement {
+  const key = (code << 8) | (color & 0x7f) | (transparent ? 128 : 0);
   let c = tileCache.get(key);
   if (c) return c;
   c = document.createElement('canvas');
   c.width = c.height = 8;
   const x = c.getContext('2d')!;
-  x.fillStyle = '#000';
-  x.fillRect(0, 0, 8, 8);
-  const rows = gfx?.tiles[String(code)], pens = gfx?.palette[String(color & 0x1f)];
+  const rows = gfx?.tiles[String(code)], pens = gfx?.palette[String(color & 0x7f)];
+  if (!transparent) {
+    x.fillStyle = pens?.[0] ?? '#000';
+    x.fillRect(0, 0, 8, 8);
+  }
   if (rows && pens) {
     for (let y = 0; y < 8; y++) {
       for (let i = 0; i < 8; i++) {
@@ -41,11 +43,11 @@ export function tileCanvas(code: number, color: number): HTMLCanvasElement {
 /** Hardware sprite `code` (bits 0-5 sprite #, bit 7 flip X, bit 6 flip Y) in colour code `color`, or null if it is
  *  fully transparent. */
 export function spriteCanvas(code: number, color: number): HTMLCanvasElement | null {
-  const key = ((code & 0xff) << 5) | (color & 0x1f);
+  const key = (code << 7) | (color & 0x7f);
   if (sprCache.has(key)) return sprCache.get(key)!;
-  const rows = gfx?.sprites[String(code & 0x3f)];
-  const look = gfx?.lookup[String(color & 0x1f)];
-  const pens = gfx?.palette[String(color & 0x1f)];
+  const rows = gfx?.sprites[String((code & 0x3f) | ((code & 0x100) >> 2))];
+  const look = gfx?.lookup[String(color & 0x7f)];
+  const pens = gfx?.palette[String(color & 0x7f)];
   if (!rows || !look || !pens) {
     sprCache.set(key, null);
     return null;

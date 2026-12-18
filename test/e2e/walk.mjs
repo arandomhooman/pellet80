@@ -46,7 +46,7 @@ export function helpers(p, ctx) {
     async back() { return p.eval(BACK); },
     pump: (n) => p.pump(n),
     async importRoms(...names) { await p.setRomFiles(names.map((n) => roms[n])); },
-    async pick(game) { await p.click(`#picker button[data-game="${game}"]`); },
+    async pick(game) { await p.click(game === 'superpacOther' ? '#pickSuperOther' : `#picker button[data-game="${game}"]`); },
     /** Pick a game and skip its self-test with a tap on the maze. */
     async pickAndSkip(game) {
       await h.pick(game);
@@ -74,9 +74,9 @@ export function helpers(p, ctx) {
       await p.touchEnd();
       await p.pump(1);
     },
-    async swipeMaze(dx, dy) {
+    async swipeMaze(dx, dy, framesPerMove = 0) {
       const [x, y] = await p.center('#screen');
-      await p.swipe(x, y, dx, dy);
+      await p.swipe(x, y, dx, dy, 6, framesPerMove);
     },
     dev: () => p.eval('!!window.machine'),
     mval: (expr) => p.eval(`window.machine ? (${expr}) : null`),
@@ -421,12 +421,14 @@ export const SECTIONS = {
     await p.eval(`window.dispatchEvent(new Event('blur'))`);
     o = await h.check('pause-blur');
     h.expect(barOf(o) === 'paused', 'window blur pauses');
+    await p.eval(`window.dispatchEvent(new Event('focus'))`);
     await h.swipeMaze(0, 70);
     await p.pump(10);
     o = await h.check('resume-swipe');
     h.expect(barOf(o) === 'play', 'a swipe resumes');
     o = await h.check('pause-blur-hook', { hook: await p.eval('__e2e.blurHook()') });
     h.expect(o.extra.hook === true && barOf(o) === 'paused', 'the Android blur hook pauses');
+    await p.eval('window.__pellet80Focus()');
     await p.click('#pauseBtn');
     await p.pump(10);
     await p.eval('__e2e.setHidden(true)');
@@ -1020,6 +1022,9 @@ export const SECTIONS = {
     const h = helpers(p, ctx);
     await p.load();
     await h.importRoms('pacplus');
+    const picker = await h.check('plus-only');
+    h.expect(picker.dom.picker.picks.pacman.tag === 'TAP TO IMPORT .ZIP',
+      'the sound PROM shared with Plus and Jr. does not mark Pac-Man as incomplete');
     await h.pick('pacplus');
     await p.pump(30);
     // the clicked picker button can keep focus until Chrome's next real frame, and Enter on a button is ignored

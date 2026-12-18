@@ -5,6 +5,7 @@ import type { GameKind } from './machine.ts';
 /** Largest score each game's score digits hold (scores end in 0): six digits on the Pac-Man board, seven on the
  *  Super Pac-Man board. A stored high score above it is damaged. */
 export const SCORE_MAX: Record<GameKind, number> = {
+  jrpacman: 999990,
   pacman: 999990, mspac: 999990, pacplus: 999990, superpac: 9999990, pacnpal: 9999990,
 };
 

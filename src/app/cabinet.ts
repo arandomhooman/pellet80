@@ -182,9 +182,11 @@ export function start(players: 1 | 2) {
  *  until a tap. */
 export function continueGame(): boolean {
   const m = session.machine;
+  // A restore needs the factory table captured at the end of boot.
+  if (!m?.settled) return false;
   const save = savedGame();
-  if (!m || !save) return false;
-  const prevHigh = m.high;
+  if (!save) return false;
+  const prevHigh = m.high === m.defaultHigh ? 0 : m.high;
   try {
     m.restore(save.snap);
   } catch {
@@ -197,14 +199,13 @@ export function continueGame(): boolean {
   // its reset: without this, CONT in the frame before that reset left the session on, and the game unsaved
   pendingBootHigh = null;
   session.testSession = false;
-  const current = settings.saveHigh ? Math.max(prevHigh, storedHigh(m.kind)) : prevHigh;
+  const current = Math.max(m.defaultHigh, prevHigh, settings.saveHigh ? storedHigh(m.kind) : 0);
   m.setHigh(resumeHigh(settings.saveHigh && !save.noHigh, current, { high: m.high, scores: m.scores }));
-  if (settings.saveHigh && !save.noHigh) {
+  // RESET invalidates only the table carried by the old save. A later import is still current.
+  if (!settings.saveHigh || save.noHigh) m.resetHighTable();
+  if (settings.saveHigh) {
     const table = storedHighTable(m.kind);
     if (table) m.injectHighTable(table);
-  } else {
-    // clear any stale initials carried in the snapshot's RAM even when resumeHigh kept a non-zero live score
-    m.resetHighTable();
   }
   sound.flushStream();
   session.streamReset = false;
@@ -266,10 +267,11 @@ export function onBoot() {
   if (m.justBooted) {
     m.justBooted = false;
     session.latched = session.nextLatch ?? latch(settings);
+    if (m.kind === 'superpac' && m.version) session.latched.spVersion = m.version;
     session.nextLatch = null;
     session.testSession = false;
     pendingBootHigh = m;
-    syncUi();
+    if (!m.settled) syncUi();
   }
   if (pendingBootHigh === m && m.settled) {
     pendingBootHigh = null;
@@ -278,6 +280,7 @@ export function onBoot() {
       const table = storedHighTable(m.kind);
       if (table) m.injectHighTable(table);
     }
+    syncUi();   // CONT can be offered now, even if the bar already switched to attract.
     session.dirty = true;
   }
 }

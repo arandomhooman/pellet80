@@ -7,6 +7,7 @@ import { MAPPY_BOARD } from './mappy/machine.ts';
 import type { Settings } from './settings.ts';
 
 const BOARDS: Record<GameKind, MachineMaker> = {
+  jrpacman: PAC_BOARD,
   pacman: PAC_BOARD, mspac: PAC_BOARD, pacplus: PAC_BOARD, superpac: MAPPY_BOARD, pacnpal: MAPPY_BOARD,
 };
 

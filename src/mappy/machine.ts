@@ -253,6 +253,8 @@ const SUPERPAC: GameMap = {
   death: 0x13, extraLife: 0x14, ghostEaten: 0x0d, fruit: [0x0f, 0x10],
 };
 
+const pacnpalTwoPlayers = (flags: number) => flags !== 0xff && (flags & 0xaa) !== 0;
+
 /** Pac & Pal. */
 const PACNPAL: GameMap = {
   font: 'pacnpal',
@@ -277,13 +279,18 @@ const PACNPAL: GameMap = {
   // 0x085A: the program counts coins and credits itself
   credits: (r) => bcd(r[0x085a]),
   // 0x1023: game bits, 0xFF on the attract screens; bit 0 player 1's turn, bit 1 player 2's
-  players: (r) => (r[0x1023] !== 0xff && (r[0x1023] & 0xaa) !== 0 ? 2 : 1),
+  players: (r) => pacnpalTwoPlayers(r[0x1023]) ? 2 : 1,
   player: (r) => (r[0x1023] !== 0xff && (r[0x1023] & 2) !== 0 ? 1 : 0),
   level: (r) => Math.max(1, r[0x1168]),
   // 0x1175 counts the life in play; it drops a little after a death
   lives: (r) => r[0x1175],
   // the current player's data 0x1151-0x11FF, the other's at 0x1980+ (swapped at each turn change, 0xE5E2)
-  scores: (r) => [scoreLE(r, 0x116a), scoreLE(r, 0x1999)],
+  scores(r) {
+    // The other block belongs to the previous game until P2 starts (bit 5 clears).
+    const flags = r[0x1023];
+    const otherPlayed = pacnpalTwoPlayers(flags) && (flags & 0x20) === 0;
+    return [scoreLE(r, 0x116a), otherPlayed ? scoreLE(r, 0x1999) : 0];
+  },
   p1Current: (r) => (r[0x1023] & 1) !== 0,
   high: (r) => scoreLE(r, 0x116d),
   writeHigh(r, n) {
@@ -683,7 +690,13 @@ export class MappyMachine implements Machine {
    *  is what a fresh boot shows. */
   setHigh(n: number) {
     this.writeHigh(n <= 0 ? this.defaultHigh : n);
-    if (n <= 0) this.resetHighTable();
+    if (n > 0) return;
+    this.resetHighTable();
+    if (this.kind === 'superpac' && !this.inGame) {
+      // COIN compares both previous scores again. Clear only their BCD bytes on an idle RESET.
+      this.board.ram.fill(0, 0x1000, 0x1003);
+      this.board.ram.fill(0, 0x1040, 0x1043);
+    }
   }
 
   /** The board's five-entry BEST-5 table once `settled`, or null before `settled` or if any byte is damaged. */
@@ -761,6 +774,12 @@ export class MappyMachine implements Machine {
     this.frames = s.frames;
     this.lastHigh = s.lastHigh;
     this.bootHigh = s.bootHigh;
+    // Both Super versions seed every factory row with that boot's bonus threshold.
+    // Rebuild the score bytes even for older saves made with different DIP settings.
+    if (this.kind === 'superpac' && this.bootTable) {
+      const bytes = scoreBytes(this.bootHigh);
+      for (let i = 0; i < TABLE_BYTES; i += 8) this.bootTable.set(bytes, i);
+    }
     this.lifeStarted = s.lifeStarted;
     this.justBooted = false;
     this.coins = 0;

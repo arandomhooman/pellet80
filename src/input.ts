@@ -57,6 +57,8 @@ export function readGamepad(gp: GamepadLike): GamepadState {
 }
 
 export interface GamepadHandlers {
+  /** The controller in use or the last connected one disappeared. */
+  onDisconnect?: () => void;
   onDir: (d: Dir) => void;
   /** The direction pressed on an earlier frame is still held: called on every frame until it changes. */
   onDirHold?: (d: Dir) => void;
@@ -78,6 +80,22 @@ export interface GamepadHandlers {
 /** One frame after another of the connected gamepads, merged into one, and the handlers for what changed. It
  *  allocates nothing per frame. DOM-free, so test/menu-nav.ts can feed it frames. */
 export class PadPoller {
+  private connected = false;
+  private activePad = -1;
+  private waitForNeutral = false;
+
+  suspend() {
+    this.releaseAll();
+    this.activePad = -1;
+    this.waitForNeutral = true;
+  }
+
+  disconnect() {
+    if (!this.connected) return;
+    this.connected = false;
+    this.suspend();
+    this.h.onDisconnect?.();
+  }
   private readonly h: GamepadHandlers;
   /** One pad's buttons, read into this on each frame. */
   private readonly s: GamepadState = blankState();
@@ -100,6 +118,8 @@ export class PadPoller {
    *  of what was held. */
   step(pads: ArrayLike<GamepadLike | null | undefined> | null | undefined): boolean {
     let found = false;
+    const lostActive = this.activePad >= 0 && !pads?.[this.activePad]?.connected;
+    let active = -1;
     let dir: Dir | -1 = -1;
     let a = false, b = false, x = false, y = false, select = false, start = false, l1 = false, r1 = false;
     const n = pads ? pads.length : 0;
@@ -108,15 +128,31 @@ export class PadPoller {
       if (!gp || !gp.connected) continue;
       found = true;
       const s = readInto(gp, this.s);
-      if (dir === -1 && s.dir !== -1) dir = s.dir;
+      // The first stick that steers owns the direction. Buttons are a fallback when no pad steers.
+      if (dir === -1 && s.dir !== -1) {
+        dir = s.dir;
+        active = i;
+      } else if (active < 0 && (s.a || s.b || s.x || s.y || s.select || s.start || s.l1 || s.r1)) {
+        active = i;
+      }
       a = a || s.a; b = b || s.b; x = x || s.x; y = y || s.y; select = select || s.select; start = start || s.start;
       l1 = l1 || s.l1; r1 = r1 || s.r1;
     }
     if (!found) {
-      this.releaseAll();
+      this.disconnect();
       return false;
     }
     const h = this.h;
+    this.connected = true;
+    if (lostActive && h.onDisconnect) {
+      this.suspend();
+      h.onDisconnect();
+    }
+    if (this.waitForNeutral) {
+      if (dir === -1 && !(a || b || x || y || select || start || l1 || r1)) this.waitForNeutral = false;
+      return true;
+    }
+    if (active !== -1) this.activePad = active;
     if (dir !== this.dir) {
       this.dir = dir;
       if (dir !== -1) h.onDir(dir);
@@ -155,6 +191,7 @@ export class PadPoller {
 export function setupGamepad(h: GamepadHandlers) {
   if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
   let raf = 0;
+  let focused = true;
   const poller = new PadPoller(h);
 
   const pads = () => {
@@ -173,20 +210,27 @@ export function setupGamepad(h: GamepadHandlers) {
     if (poller.step(pads())) raf = requestAnimationFrame(step);
   };
 
-  const startLoop = () => { if (!raf && anyPad()) raf = requestAnimationFrame(step); };
-  const releaseAll = () => poller.releaseAll();
+  const startLoop = () => { if (!raf && focused && !document.hidden && anyPad()) raf = requestAnimationFrame(step); };
   addEventListener('gamepadconnected', startLoop);
   addEventListener('gamepaddisconnected', () => {
     if (!anyPad()) {
       if (raf) { cancelAnimationFrame(raf); raf = 0; }
-      releaseAll();
+      poller.disconnect();
     }
   });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && raf) { cancelAnimationFrame(raf); raf = 0; releaseAll(); }
-    else if (!document.hidden) startLoop();
-  });
+  const syncPolling = () => {
+    if (document.hidden || !focused) {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      poller.suspend();
+    } else startLoop();
+  };
+  document.addEventListener('visibilitychange', syncPolling);
   startLoop();
+  return (active: boolean) => {
+    focused = active;
+    syncPolling();
+  };
 }
 
 /** Keyboard (desktop testing), swipe-anywhere, and the on-screen D-pad all feed one callback. `onTap` gets a tap on
@@ -202,6 +246,7 @@ export function setupInput(
   swipeThreshold: () => number = () => 14,
   onPadHold?: (d: Dir | -1) => void,
   menu?: { dir: (d: Dir) => void; press: () => void },
+  singleSwipe?: () => boolean,
 ): () => void {
   // W, A, S, D in both cases, so that Caps Lock or Shift does not stop the steering
   const keys: Record<string, Dir> = {
@@ -240,7 +285,7 @@ export function setupInput(
     id = e.pointerId; ax = e.clientX; ay = e.clientY; swiped = false;
   });
   addEventListener('pointermove', (e) => {
-    if (e.pointerId !== id) return;
+    if (e.pointerId !== id || (swiped && singleSwipe?.())) return;
     const dx = e.clientX - ax, dy = e.clientY - ay;
     if (Math.max(Math.abs(dx), Math.abs(dy)) < swipeThreshold()) return;
     onDir(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? RIGHT : LEFT) : (dy > 0 ? DOWN : UP));

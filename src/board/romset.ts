@@ -10,6 +10,7 @@ import { ALL_GAMES, type GameKind } from '../machine.ts';
 import { crc32, unzipDetailed } from './zip.ts';
 
 export type ChipId =
+  | 'jr8d' | 'jr8e' | 'jr8h' | 'jr8j' | 'jr8k' | 'jr2c' | 'jr2e' | 'jr9e' | 'jr9f' | 'jr9p'
   | '6e' | '6f' | '6h' | '6j'
   | 'pac5e' | 'pac5f'
   | 'prom7f' | 'prom4a' | 'prom1m'
@@ -22,7 +23,7 @@ export type ChipId =
   | 'pp1d' | 'pp1c' | 'pp1b' | 'pp1k' | 'pp3c' | 'pp3f' | 'pp4c' | 'pp4e' | 'pp3l' | 'pp3m';
 
 /** The games on the Pac-Man board. */
-export type PacGameKind = Extract<GameKind, 'pacman' | 'mspac' | 'pacplus'>;
+export type PacGameKind = Extract<GameKind, 'pacman' | 'mspac' | 'pacplus' | 'jrpacman'>;
 
 export interface ChipSpec {
   readonly id: ChipId;
@@ -31,7 +32,7 @@ export interface ChipSpec {
   readonly crc: number;
 }
 
-/** Standard MAME chip table of the six sets the app imports (pacman.zip, mspacman.zip, pacplus.zip; superpac.zip,
+/** Standard MAME chip table of the seven sets the app imports (pacman.zip, mspacman.zip, pacplus.zip, jrpacman.zip, superpac.zip,
  *  superpacm.zip, pacnpal.zip). Matched by size + CRC32 regardless of filename. */
 export const CHIP_SPECS: readonly ChipSpec[] = [
   { id: '6e', label: 'pacman.6e', size: 4096, crc: 0xc1e6ab10 },
@@ -56,6 +57,17 @@ export const CHIP_SPECS: readonly ChipSpec[] = [
   { id: 'p5f', label: 'pacplus.5f', size: 4096, crc: 0x4de65cdd },
   { id: 'p7f', label: 'pacplus.7f', size: 32, crc: 0x063dd53a },
   { id: 'p4a', label: 'pacplus.4a', size: 256, crc: 0xe271a166 },
+  // Jr. Pac-Man (11/9/83). Sound PROM 7P is identical to 1M. Timing PROM 5S isn't sampled.
+  { id: 'jr8d', label: 'jr.pac-man_8d_11-9-83.8d', size: 8192, crc: 0xe3fa972e },
+  { id: 'jr8e', label: 'jr.pac-man_8e_11-9-83.8e', size: 8192, crc: 0xec889e94 },
+  { id: 'jr8h', label: 'jr.pac-man_8h_11-9-83.8h', size: 8192, crc: 0x35f1fc6e },
+  { id: 'jr8j', label: 'jr.pac-man_8j_11-9-83.8j', size: 8192, crc: 0x9737099e },
+  { id: 'jr8k', label: 'jr.pac-man_8k_11-9-83.8k', size: 8192, crc: 0x5252dd97 },
+  { id: 'jr2c', label: 'jr.pac-man_2c_11-9-83.2c', size: 8192, crc: 0x0527ff9b },
+  { id: 'jr2e', label: 'jr.pac-man_2e_11-9-83.2e', size: 8192, crc: 0x73477193 },
+  { id: 'jr9e', label: 'a290-27axv-bxhd.9e', size: 256, crc: 0x029d35c4 },
+  { id: 'jr9f', label: 'a290-27axv-cxhd.9f', size: 256, crc: 0xeee34a79 },
+  { id: 'jr9p', label: 'a290-27axv-axhd.9p', size: 256, crc: 0x9f6ea9d8 },
   // The Super Pac-Man board (MAME -listxml superpac, superpacm, pacnpal): superpac.zip, superpacm.zip (a split clone
   // holds only its first three chips here; it takes the rest from superpac.zip) and pacnpal.zip.
   { id: 'sp1c', label: 'sp1-2.1c', size: 8192, crc: 0x4bb33d9c },
@@ -103,7 +115,10 @@ export const UNSUPPORTED_CHIPS: readonly { set: string; size: number; crc: numbe
 export const BASE_CHIPS: readonly ChipId[] = ['6e', '6f', '6h', '6j', 'prom7f', 'prom4a', 'prom1m'];
 export const PROM_CHIPS: readonly ChipId[] = ['prom7f', 'prom4a', 'prom1m'];
 export const CHIP_SIZES: ReadonlySet<number> = new Set(CHIP_SPECS.map((s) => s.size));
-export const EXPECTED_VIEW_CRC: Record<PacGameKind, number> = { pacman: 0x6e8347cf, mspac: 0x6f06848b, pacplus: 0 };
+export const EXPECTED_VIEW_CRC: Record<PacGameKind, number> = {
+  pacman: 0x6e8347cf, mspac: 0x6f06848b, pacplus: 0, jrpacman: 0x6a54e326,
+};
+const JR_CHIPS: readonly ChipId[] = ['jr8d', 'jr8e', 'jr8h', 'jr8j', 'jr8k', 'jr2c', 'jr2e', 'jr9e', 'jr9f', 'jr9p'];
 
 /** Super Pac-Man's chips shared by its Namco and Midway versions (superpac.zip's; superpacm.zip lacks them). */
 export const SUPERPAC_SHARED: readonly ChipId[] = ['sp1k', 'sp3f', 'sp4c', 'sp4e', 'sp3l', 'sp3m'];
@@ -114,6 +129,7 @@ export const SUPERPAC_MIDWAY: readonly ChipId[] = ['spm1c', 'spm1b', 'spm3c'];
 /** The complete chip sets each game runs from, in order of preference: the game is ready when one of them is
  *  complete. Super Pac-Man runs either its Namco set or its Midway one; every other game has one set. */
 export const GAME_SETS: Record<GameKind, readonly (readonly ChipId[])[]> = {
+  jrpacman: [[...JR_CHIPS, 'prom1m']],
   pacman: [[...BASE_CHIPS, 'pac5e', 'pac5f']],
   mspac: [[...BASE_CHIPS, 'u5', 'u6', 'u7', 'ms5e', 'ms5f']],
   pacplus: [['p6e', 'p6f', 'p6h', 'p6j', 'p5e', 'p5f', 'p7f', 'p4a', 'prom1m']],
@@ -123,6 +139,7 @@ export const GAME_SETS: Record<GameKind, readonly (readonly ChipId[])[]> = {
 /** Every chip a game can use, in any of its sets (REMOVE drops these, apart from those another game needs). */
 const allChips = (kind: GameKind): readonly ChipId[] => [...new Set(GAME_SETS[kind].flat())];
 export const GAME_CHIPS: Record<GameKind, readonly ChipId[]> = {
+  jrpacman: allChips('jrpacman'),
   pacman: allChips('pacman'),
   mspac: allChips('mspac'),
   pacplus: allChips('pacplus'),
@@ -130,6 +147,7 @@ export const GAME_CHIPS: Record<GameKind, readonly ChipId[]> = {
   pacnpal: allChips('pacnpal'),
 };
 export const EXCLUSIVE_CHIPS: Record<GameKind, readonly ChipId[]> = {
+  jrpacman: JR_CHIPS,
   pacman: ['pac5e', 'pac5f'],
   mspac: ['u5', 'u6', 'u7', 'ms5e', 'ms5f'],
   pacplus: ['p6e', 'p6f', 'p6h', 'p6j', 'p5e', 'p5f', 'p7f', 'p4a'],
@@ -292,11 +310,40 @@ export function applySpeedupPatch(view: Uint8Array, fast: boolean, origFfd = 0x0
   return true;
 }
 
-// ---- Color PROMs (82s123.7f + 82s126.4a) -> #RRGGBB palettes + 32x4 lookup indices
+// Jr. Pac-Man PAL corrections, expressed as [address, byte count, XOR].
+// Adapted from David Caldwell's table in MAME jrpacman.cpp (see THIRD_PARTY_NOTICES.md).
+const JR_PAL = [
+  [0x00c1, 2, 128], [0x00c7, 6, 128], [0x00d0, 2, 128], [0x00db, 4, 128], [0x9a47, 1, 128],
+  [0x9a4a, 1, 128], [0x9a54, 2, 128], [0x9a5f, 1, 128], [0x9b0f, 14, 4], [0x9b1f, 4, 4],
+  [0x9b41, 1, 128], [0x9b44, 1, 128], [0x9b47, 2, 128], [0x9b52, 2, 128], [0x9b5d, 2, 128],
+  [0x9be2, 1, 4], [0x9be3, 1, 1], [0x9be5, 2, 5], [0x9be8, 3, 4], [0x9beb, 3, 1],
+  [0x9bf0, 1, 4], [0x9bf1, 3, 1], [0x9bf7, 3, 4], [0x9bfa, 1, 1], [0x9c29, 120, 1],
+  [0x9ca1, 1, 4], [0x9ca2, 1, 5], [0x9ca4, 1, 1], [0x9ca5, 1, 4], [0x9ca8, 1, 1],
+  [0x9ca9, 1, 4], [0x9cac, 1, 1], [0x9cad, 1, 4], [0x9cb0, 1, 1], [0x9cb1, 1, 4],
+  [0x9cb2, 1, 5], [0x9cb4, 1, 1], [0x9cb5, 1, 4], [0x9cb8, 1, 1], [0x9cb9, 1, 4],
+  [0x9cbc, 1, 1], [0x9cbd, 1, 4], [0x9cbe, 1, 5], [0x9cc0, 432, 1], [0x9e71, 2, 1],
+  [0x9f20, 49, 1], [0x9fad, 5, 1],
+] as const;
+
+export function buildJrView(pool: ChipPool): Uint8Array {
+  const view = new Uint8Array(0x10000);
+  view.set(pool.jr8d!, 0);
+  view.set(pool.jr8e!, 0x2000);
+  view.set(pool.jr8h!, 0x8000);
+  view.set(pool.jr8j!, 0xa000);
+  view.set(pool.jr8k!, 0xc000);
+  for (const [start, size, mask] of JR_PAL) {
+    for (let i = start; i < start + size; i++) view[i] ^= mask;
+  }
+  return view;
+}
+
+// ---- Color PROMs (82s123.7f + 82s126.4a) -> RGB palettes and lookup indices
 const hex2 = (n: number) => n.toString(16).toUpperCase().padStart(2, '0');
 export function decodePromPalette(
   prom7f: Uint8Array,
   prom4a: Uint8Array,
+  banks = 1,
 ): { palette: Record<string, string[]>; lookup: Record<string, number[]> } {
   const colors: string[] = [];
   for (let i = 0; i < 32; i++) {
@@ -308,10 +355,10 @@ export function decodePromPalette(
   }
   const palette: Record<string, string[]> = {};
   const lookup: Record<string, number[]> = {};
-  for (let code = 0; code < 32; code++) {
-    const idx = [0, 1, 2, 3].map((p) => (prom4a[code * 4 + p] ?? 0) & 0x0f);
+  for (let code = 0; code < 32 * banks; code++) {
+    const idx = [0, 1, 2, 3].map((p) => (prom4a[(code & 63) * 4 + p] ?? 0) & 0x0f);
     lookup[String(code)] = idx;
-    palette[String(code)] = idx.map((i) => colors[i]);
+    palette[String(code)] = idx.map((i) => colors[i | ((code & 64) >> 2)]);
   }
   return { palette, lookup };
 }
@@ -350,13 +397,13 @@ function decodeGfxGrid(
 
 export function decodeTiles5e(rom5e: Uint8Array): Record<string, string[]> {
   const out: Record<string, string[]> = {};
-  for (let n = 0; n < 256; n++) out[String(n)] = decodeGfxGrid(rom5e, 16 * n, 8, 8, TX, TY);
+  for (let n = 0; n < rom5e.length / 16; n++) out[String(n)] = decodeGfxGrid(rom5e, 16 * n, 8, 8, TX, TY);
   return out;
 }
 
 export function decodeSprites5f(rom5f: Uint8Array): Record<string, string[]> {
   const out: Record<string, string[]> = {};
-  for (let n = 0; n < 64; n++) out[String(n)] = decodeGfxGrid(rom5f, 64 * n, 16, 16, SX, SY);
+  for (let n = 0; n < rom5f.length / 64; n++) out[String(n)] = decodeGfxGrid(rom5f, 64 * n, 16, 16, SX, SY);
   return out;
 }
 
@@ -405,6 +452,17 @@ export function buildGamePack(kind: PacGameKind, pool: ChipPool): GamePack {
   const miss = missingChips(kind, pool);
   if (miss.length) throw new Error(`Missing ROMs for ${kind}: ${miss.map((m) => m.label).join(', ')}`);
   const waves = decodeWaves1m(pool.prom1m!);
+  if (kind === 'jrpacman') {
+    const pac = buildJrView(pool);
+    const rgb = Uint8Array.from({ length: 32 }, (_, i) => (pool.jr9e![i] & 15) | (pool.jr9f![i] << 4));
+    return {
+      kind, views: { pac, ms: pac }, romCrc: crc32(pac), waves,
+      gfx: {
+        tiles: decodeTiles5e(pool.jr2c!), sprites: decodeSprites5f(pool.jr2e!),
+        ...decodePromPalette(rgb, pool.jr9p!, 4),
+      },
+    };
+  }
   if (kind === 'pacplus') {
     const pac = buildPacPlusView(pool.p6e!, pool.p6f!, pool.p6h!, pool.p6j!);
     const { palette, lookup } = decodePromPalette(pool.p7f!, pool.p4a!);

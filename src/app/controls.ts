@@ -9,7 +9,7 @@ import {
 import {
   coinBtn, contBtn, fireEl, gameBtn, muteBtn, overlayOpen, p1Btn, p2Btn, pauseBtn, quitBtn, rackBtn, setBtn, testBtn,
 } from './dom.ts';
-import { handleBack } from './lifecycle.ts';
+import { bindGamepadFocus, handleBack } from './lifecycle.ts';
 import {
   menuDir, menuDirHeld, menuDirPressed, menuDirReleased, menuPress, padUsed, wireMenus,
 } from './menu.ts';
@@ -202,7 +202,7 @@ function wireTouch() {
   onReleaseHeld(setupInput(steer, tap, () => settings.swipe, (d) => { session.padDir = d; }, {
     dir: menuDir,
     press: menuPress,
-  }));
+  }, () => !!session.machine?.inNameEntry));
 }
 
 /** Bluetooth / USB gamepads: D-pad or stick steers, Select / X is COIN, Start is 1P or pause, Y is 2P, A continues
@@ -210,7 +210,10 @@ function wireTouch() {
  *  the picker, SETTINGS and MANAGE ROMS the D-pad or stick moves the focus between the controls and A presses the
  *  focused one (src/app/menu.ts); the other buttons do nothing there except B. */
 function wireGamepad() {
-  setupGamepad({
+  const focus = setupGamepad({
+    onDisconnect: () => {
+      if (session.machine?.inGame && !session.paused) setPaused(true);
+    },
     onDir: (d) => {
       if (overlayOpen()) {
         menuDirPressed(d);
@@ -301,6 +304,7 @@ function wireGamepad() {
       openSettings();
     },
   });
+  bindGamepadFocus(focus);
 }
 
 export function wireSteering() {

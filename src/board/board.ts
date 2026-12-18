@@ -87,6 +87,7 @@ export interface BoardSnapshot {
   /** Ms. Pac-Man: the coin lockout for this frame, 1 = on (older saves lack it: it is then taken from latch bit 6). */
   coinLock?: number;
   latch: number[];
+  jrVideo?: number[];
   sound: number[];
   spriteXY: number[];
   irqEnable: number;
@@ -106,6 +107,8 @@ export interface Board {
   /** Inputs, active low except DSW2. Changed by the shell between frames. */
   readonly io: { in0: number; in1: number; dsw1: number; dsw2: number };
   readonly latch: Uint8Array;
+  /** Jr.'s second 259 latch (0-7) and the pixel scroll register (8). */
+  readonly jrVideo?: Uint8Array;
   readonly sound: Uint8Array;      // 32 WSG nibbles as last written
   readonly spriteXY: Uint8Array;   // 0x5060-0x506F
   readonly irqEnable: number;
@@ -139,6 +142,7 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
   let irqEnable = 0, vector = 0, wdFrames = 0, resets = 0;
   const v = views;
   const isMs = kind === 'mspac';
+  const jrVideo = kind === 'jrpacman' ? new Uint8Array(9) : undefined;
   let coinMask = isMs ? 0x60 : 0;                      // IN0's coin bits forced released while the lockout is on
   // Clone ROM views so live speedup patching never mutates shared or cached buffers.
   const pacRom = new Uint8Array(v.pac);
@@ -148,9 +152,10 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
   const hasIdleLoop = (rom: Uint8Array) =>
     rom[0x238d] === 0x2a && rom[0x238e] === 0x82 && rom[0x238f] === 0x4c && rom[0x2390] === 0x7e &&
     rom[0x2391] === 0xa7 && rom[0x2392] === 0xfa && rom[0x2393] === 0x8d && rom[0x2394] === 0x23;
-  const canFastIdle = hasIdleLoop(pacRom) && (!isMs || hasIdleLoop(msView));
+  const canFastIdle = !jrVideo && hasIdleLoop(pacRom) && (!isMs || hasIdleLoop(msView));
   let msLatch = 1, view = isMs ? msView : pacRom;
   const setSpeedup = (fast: boolean) => {
+    if (jrVideo) return;
     applySpeedupPatch(pacRom, fast, origFfdPac);
     if (isMs) applySpeedupPatch(msView, fast, origFfdMs);
   };
@@ -198,12 +203,27 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
     else if (lo >= 0xc0) wdFrames = 0;
   }
 
+  // Jr. decodes the full address. The upper program ends at DFFF and RAM includes 4800-4BFF.
+  function jrRead(a: number): number {
+    if (a < 0x4000 || (a >= 0x8000 && a < 0xe000)) return pacRom[a];
+    if (a < 0x5000) return mem[a];
+    if (a < 0x50c0) return ioRead(a);
+    return 0xff;
+  }
+  function jrWrite(a: number, val: number) {
+    if (a < 0x4000 || a > 0x50c0) return;
+    if (a < 0x5000) mem[a] = val;
+    else if (a <= 0x5007 || (a >= 0x5040 && a < 0x5070) || a === 0x50c0) ioWrite(a, val);
+    else if (a >= 0x5070 && a <= 0x5077) jrVideo![a & 7] = val & 1;
+    else if (a === 0x5080) jrVideo![8] = val;
+  }
+
   // ---- the time of a sound write
   let onSoundWrite: Board['onSoundWrite'] = null;
   /** The last two bytes the CPU fetched as opcodes (M1 cycles: a prefix, then the opcode after it). */
   let op0 = 0, op1 = 0;
   /** What the CPU would read at `a`, without the Ms. Pac-Man traps. */
-  const peek = (a: number) => ((a & 0x4000) ? ioRead(a) : view[a]);
+  const peek = jrVideo ? jrRead : (a: number) => ((a & 0x4000) ? ioRead(a) : view[a]);
   /** The cycle of the write to `a` (masked to 0x5FFF) being made, as MAME's Z80 makes it, from the start of the
    *  frame's first 192 kHz sample. The core has already counted the whole instruction when it writes (z80.mjs adds an
    *  instruction's T-states before running it, and a repeat's 5 after), while MAME's Z80 (z80.lst) makes each write at
@@ -264,14 +284,14 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
       ack: () => vector,
     };
   })() : {
-    read(a: number) { return (a & 0x4000) ? ioRead(a) : pacRom[a]; },
+    read: peek,
     fetch(a: number) {
-      const v = (a & 0x4000) ? ioRead(a) : pacRom[a];
+      const v = peek(a);
       op0 = op1;
       op1 = v;
       return v;
     },
-    write(a: number, val: number) { if (a & 0x4000) ioWrite(a, val); },
+    write: jrVideo ? jrWrite : (a: number, val: number) => { if (a & 0x4000) ioWrite(a, val); },
     input: () => 0,
     output: (p: number, val: number) => { if ((p & 0xff) === 0) vector = val; },
     ack: () => vector,
@@ -289,6 +309,7 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
       afterLdair: false, irqLine: false,
     });
     latch.fill(0);
+    jrVideo?.fill(0, 0, 8);
     irqEnable = 0;
   }
   function vblEdge() {
@@ -344,6 +365,7 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
     cpu.ic = 0;
   }
   function powerOn() {
+    jrVideo?.fill(0);
     mem.fill(0);
     sound.fill(0);
     spriteXY.fill(0);
@@ -361,7 +383,7 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
     resets = 0;
   }
   return {
-    kind, cpu, mem, io, latch, sound, spriteXY,
+    kind, cpu, mem, io, latch, sound, spriteXY, jrVideo,
     get irqEnable() { return irqEnable; },
     get vector() { return vector; },
     get vbls() { return vbls; },
@@ -376,6 +398,7 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
         cpu: cpu.state(),
         ram: b64(mem.subarray(0x4000, 0x5000)),
         latch: Array.from(latch),
+        ...(jrVideo && { jrVideo: Array.from(jrVideo) }),
         sound: Array.from(sound),
         spriteXY: Array.from(spriteXY),
         irqEnable, vector, msLatch, nextVbl, vbls, wdFrames, resets, coinLock: coinMask ? 1 : 0,
@@ -385,6 +408,9 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
       if (!s || typeof s !== 'object') throw new Error('no snapshot');
       if (s.kind !== kind) throw new Error('snapshot is for ' + s.kind);
       const ram = ramOf(s.ram);
+      if (jrVideo && (!isBytes(s.jrVideo, 9) || s.jrVideo!.some((n, i) => i < 8 && n > 1))) {
+        throw new Error('damaged video registers');
+      }
       if (!ram || !isBytes(s.latch, 8, 1) || !isBytes(s.sound, 32, 15) || !isBytes(s.spriteXY, 16)) {
         throw new Error('damaged snapshot');
       }
@@ -408,6 +434,7 @@ export function createBoard(kind: GameKind, views: RomViews): Board {
       cpu.ic = 0;
       mem.set(ram, 0x4000);
       latch.set(s.latch);
+      if (jrVideo) jrVideo.set(s.jrVideo!);
       sound.set(s.sound);
       spriteXY.set(s.spriteXY);
       irqEnable = s.irqEnable;

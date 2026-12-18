@@ -11,9 +11,17 @@ const check = (ok: boolean, msg: string) => { if (!ok) { fails++; console.error(
 const ls = new Map<string, string>();
 /** A key the storage refuses to write (as when it is full), or null. */
 let refused: string | null = null;
+let failRead: string | null = null;
+let readsBeforeFailure = 0;
 Object.assign(globalThis, {
   localStorage: {
-    getItem: (k: string) => ls.get(k) ?? null,
+    getItem(k: string) {
+      if (k === failRead && readsBeforeFailure-- === 0) {
+        failRead = null;
+        throw new Error('Storage unavailable');
+      }
+      return ls.get(k) ?? null;
+    },
     setItem: (k: string, v: string) => {
       if (k === refused) throw new Error('QuotaExceededError');
       ls.set(k, String(v));
@@ -75,7 +83,7 @@ const text = backupText(saves.backupContents(), '1.1.0', WHEN);
   const f = JSON.parse(text) as Record<string, any>;
   check(f.app === 'Pellet80' && f.format === BACKUP_FORMAT && f.appVersion === '1.1.0', 'names the app, format, version');
   check(f.saved === WHEN.toISOString(), 'says when it was made');
-  check(JSON.stringify(f.highScores) === '{"pacman":54320,"mspac":0,"pacplus":0,"superpac":250000,"pacnpal":0}',
+  check(JSON.stringify(f.highScores) === '{"pacman":54320,"mspac":0,"pacplus":0,"superpac":250000,"pacnpal":0,"jrpacman":0}',
     `every game's top score, 0 for none: ${JSON.stringify(f.highScores)}`);
   check(Object.keys(f.highTables).join() === 'superpac' && highTablesEqual(f.highTables.superpac, TABLE),
     'the stored table, and none for a game without one stored');
@@ -90,7 +98,7 @@ const text = backupText(saves.backupContents(), '1.1.0', WHEN);
   check(read.ok, 'its own export reads back');
   if (read.ok) {
     check(JSON.stringify(read.contents) === JSON.stringify({
-      highScores: f.highScores, highTables: f.highTables, settings: f.settings,
+      highScores: f.highScores, highTables: f.highTables, settings: f.settings, personalBests: f.personalBests,
     }), 'read back unchanged');
   }
 }
@@ -136,6 +144,63 @@ ls.delete('pellet80.mspac.high');
   const again = exported();
   check(again.settings.padExplicit === true && JSON.stringify(again.highScores) === JSON.stringify(JSON.parse(text).highScores),
     'exported again, the same file');
+}
+
+// ---- later writes can fail even if there was space for settings
+{
+  const file = edited(text, f => {
+    f.settings.volume = 25;
+    f.highScores.jrpacman = 32000;
+    f.personalBests = { superpac: 12000, jrpacman: 32000 };
+    f.highTables.superpac[0].name = 'NEW';
+  });
+  const before = snapshot(), old = JSON.stringify(settings);
+  for (const key of ['superpac.table', 'superpac.best', 'jrpacman.high', 'jrpacman.best']) {
+    refused = 'pellet80.' + key;
+    const r = saves.importBackup(file);
+    check(!r.ok && snapshot() === before && JSON.stringify(settings) === old, 'roll back after refusing ' + key);
+  }
+  refused = null;
+  check(saves.importBackup(file).ok && exported().personalBests.superpac === 12000 &&
+    exported().personalBests.jrpacman === 32000 && exported().highTables.superpac[0].name === 'NEW',
+    'personal bests and equal-score initials are imported');
+  const legacy = edited(text, f => { delete f.personalBests; delete f.highScores.jrpacman; });
+  check(saves.importBackup(legacy).ok && exported().personalBests.jrpacman === 32000, 'older backups retain new bests');
+}
+
+// A missing entry in a new backup means zero. Legacy files make no claim about personal bests.
+{
+  ls.clear();
+  const empty = backupText(saves.backupContents(), '1.1.0', WHEN);
+  ls.set('pellet80.superpac.best', '12000');
+  const r = saves.importBackup(empty);
+  check(r.ok && r.keptHigher && saves.personalBest('superpac') === 12000, 'sparse backup reports higher local best');
+  const legacy = saves.importBackup(edited(empty, f => { delete f.personalBests; }));
+  check(legacy.ok && !legacy.keptHigher && saves.personalBest('superpac') === 12000, 'legacy backup leaves bests alone');
+}
+
+// A failed read must never be interpreted as permission to overwrite or delete a record.
+{
+  phone();
+  relaunch();
+  ls.set('pellet80.superpac.best', '12000');
+  const before = snapshot(), was = JSON.stringify(settings);
+  const incoming = edited(text, f => {
+    f.settings.volume = 25;
+    f.highScores.pacman = 120;
+    f.personalBests = { superpac: 250 };
+    f.highTables.superpac[0].name = 'NEW';
+  });
+  for (const [key, count] of [['settings', 0], ['high', 0], ['superpac.best', 0], ['superpac.table', 1]] as const) {
+    failRead = 'pellet80.' + key;
+    readsBeforeFailure = count;
+    refused = key === 'settings' ? failRead : null;
+    const result = saves.importBackup(incoming);
+    check(!result.ok && result.message === BACKUP_TEXT.storeFailed && failRead === null &&
+      snapshot() === before && JSON.stringify(settings) === was, 'safe recovery after a failed read of ' + key);
+    refused = null;
+    failRead = null;
+  }
 }
 
 // ---- every refused file changes nothing and says why

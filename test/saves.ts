@@ -11,9 +11,16 @@ const check = (ok: boolean, msg: string) => { if (!ok) { fails++; console.error(
 const ls = new Map<string, string>();
 /** A key the storage refuses to write (as when it is full), or null. */
 let refused: string | null = null;
+let failReadOnce: string | null = null;
 Object.assign(globalThis, {
   localStorage: {
-    getItem: (k: string) => ls.get(k) ?? null,
+    getItem: (k: string) => {
+      if (k === failReadOnce) {
+        failReadOnce = null;
+        throw new Error('Read failed');
+      }
+      return ls.get(k) ?? null;
+    },
     setItem: (k: string, v: string) => {
       if (k === refused) throw new Error('QuotaExceededError');
       ls.set(k, String(v));
@@ -46,6 +53,8 @@ check(stored(NAMCO)?.level === 3, 'a Midway start leaves the Namco game');
 saves.saveGame();
 check(stored(MIDWAY)?.rom === SUPERPAC_PROGRAM_CRC.midway && stored(MIDWAY)?.level === 5, 'the Midway game under its key');
 check(stored(NAMCO)?.rom === SUPERPAC_PROGRAM_CRC.namco && stored(NAMCO)?.level === 3, 'the Namco game unchanged by it');
+check(saves.savedLevelFor('superpac', 'namco') === 3 && saves.savedLevelFor('superpac', 'midway') === 5,
+  'the picker can display both save levels without changing the active program');
 run(board('namco'));
 check(saves.savedGame()?.level === 3, 'the Namco version continues its own game');
 run(board('midway'));
@@ -109,6 +118,49 @@ saves.saveGame();
 check([...ls.keys()].join() === 'pellet80.pacnpal.resume', `Pac & Pal saves under its key (${[...ls.keys()]})`);
 
 // ---- BEST-5 high-score tables: factory guard, Namco/Midway sharing, SAVE HIGH SCORE off, merge, corrupt JSON, RESET
+{
+  const game = { ...board('namco'), player: 0, players: 1, scores: [12000, 90000], high: 30000, defaultHigh: 30000 };
+  run(game as unknown as Machine);
+  settings.saveHigh = true;
+  saves.clearStoredHigh('superpac');
+  saves.observeScores(session.machine!);
+  game.scores[0] = 0;
+  saves.saveHigh();
+  check(saves.personalBest('superpac') === 12000 && !saves.storedHigh('superpac'),
+    'an earned best survives game over below the factory record and ignores an inactive player');
+  game.players = 2;
+  saves.observeScores(session.machine!);
+  saves.saveGame();
+  check(saves.personalBest('superpac') === 12000, 'stale P2 score before P2 first plays is ignored');
+  game.player = 1;
+  game.scores[1] = 20000;
+  saves.observeScores(session.machine!);
+  saves.saveGame();
+  check(saves.personalBest('superpac') === 20000, 'the other player can beat the best');
+  const best = 'pellet80.superpac.best';
+  for (const save of [saves.saveHigh, saves.saveGame]) {
+    ls.set(best, '88880');
+    game.scores[1] = 120;
+    saves.observeScores(session.machine!);
+    failReadOnce = best;
+    save();
+    check(ls.get(best) === '88880', 'a failed read never lowers a personal best');
+    game.scores[1] = 90000;
+    saves.observeScores(session.machine!);
+    failReadOnce = best;
+    save();
+    check(ls.get(best) === '88880', 'a failed read defers a new best');
+    game.scores[1] = 0;
+    save();
+    check(ls.get(best) === '90000', 'a later save retries the pending best');
+  }
+  saves.clearStoredHigh('superpac');
+  settings.saveHigh = false;
+  saves.observeScores(session.machine!);
+  settings.saveHigh = true;
+  saves.saveHigh();
+  check(!saves.personalBest('superpac'), 'RESET clears personal best and OFF does not accumulate points');
+}
 {
   const SP_TBL = 'pellet80.superpac.table', PP_TBL = 'pellet80.pacnpal.table';
   const T1: HighTable = [
@@ -180,6 +232,19 @@ check([...ls.keys()].join() === 'pellet80.pacnpal.resume', `Pac & Pal saves unde
   check(ls.get(HIGH) === '88800' && highTablesEqual(saves.storedHighTable('superpac'), T2),
     'SAVE HIGH SCORE OFF writes neither high nor table');
   settings.saveHigh = true;
+  run(withTable('superpac', 'namco', { high: 40000, defaultHigh: 30000, hasCustomTable: true, highTable: WEAKER }));
+  for (const key of [HIGH, SP_TBL]) {
+    failReadOnce = key;
+    saves.saveHigh();
+    check(ls.get(HIGH) === '88800' && highTablesEqual(saves.storedHighTable('superpac'), T2),
+      'a failed read preserves the higher score and initials table');
+  }
+  session.testSession = true;
+  run(withTable('superpac', 'namco', { high: 40000, defaultHigh: 30000, hasCustomTable: true,
+    highTable: T2.map(row => ({ ...row, name: 'B  ' })) }));
+  saves.saveHigh();
+  check(highTablesEqual(saves.storedHighTable('superpac'), T2), 'TEST never commits unfinished initials');
+  session.testSession = false;
   run(withTable('superpac', 'namco', { high: 40000, defaultHigh: 30000, hasCustomTable: true, highTable: WEAKER }));
   saves.saveHigh();
   check(highTablesEqual(saves.storedHighTable('superpac'), T2),

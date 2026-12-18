@@ -1,6 +1,6 @@
 // The Pac-Man board as the app's Machine (src/machine.ts): the board plus the switches the app drives (joystick, coin,
 // start, TEST, rack test, DIPs, cabinet), the status read from RAM, the picture, the WSG registers, the game events
-// and saved states. It runs Pac-Man, Ms. Pac-Man and Pac-Man Plus. DOM-free apart from render().
+// and saved states for the Z80 boards, including Jr.'s scrolling variant. DOM-free apart from render().
 import type {
   GameEvent, GameKind, Machine, MachineFeatures, MachineMaker, SoundFrame, SoundSetup,
 } from '../machine.ts';
@@ -55,6 +55,11 @@ export function dswOf(s: Settings): number {
     DSW_BONUS[s.bonus] << 4 |
     (s.hard ? 0 : 0x40) |
     (s.altNames ? 0 : 0x80);
+}
+
+export function jrDswOf(s: Settings): number {
+  const bonus = s.jrBonus === 30000 ? 3 : DSW_BONUS[s.jrBonus];
+  return DSW_COINAGE[s.jrCoinage] | (DSW_LIVES[s.jrLives] << 2) | (bonus << 4) | (s.jrHard ? 0x80 : 0xc0);
 }
 
 /** BCD, low byte first (0x4E80 / 0x4E84 / 0x4E88). */
@@ -126,7 +131,7 @@ export class PacMachine implements Machine {
   private held = 0;           // start switches held (IN1 0x20 / 0x40), test mode
   private heldMin = [0, 0];   // frames each held start lasts at least
   /** The game events seen so far: a new machine has seen none. */
-  private readonly seen = new PacEvents();
+  private readonly seen: PacEvents;
   /** This frame's sound writes (wsgWrite). */
   private readonly log: number[] = [];
 
@@ -134,6 +139,7 @@ export class PacMachine implements Machine {
   constructor(settings: Settings, pack: GamePack) {
     const kind = pack.kind;
     this.kind = kind;
+    this.seen = new PacEvents(kind);
     this.romCrc = pack.romCrc;
     this.soundSetup = { kind: 'wsg', waves: pack.waves };
     this.settings = settings;
@@ -149,7 +155,9 @@ export class PacMachine implements Machine {
 
   /** Apply the live per-game SPEEDUP MOD setting to the board's ROM views. The board's other switches are read every
    *  frame. */
-  applySettings() { this.board.setSpeedup(!!this.settings[speedupKey(this.kind)]); }
+  applySettings() {
+    if (this.kind !== 'jrpacman') this.board.setSpeedup(!!this.settings[speedupKey(this.kind)]);
+  }
 
   /** Power on. `hidden` runs the ROM's own self-test at full speed with nothing shown (QUIT uses it to go straight
    *  back to the title screen). */
@@ -225,7 +233,8 @@ export class PacMachine implements Machine {
     if (this.service) in1 &= ~0x10;
     io.in0 = in0;
     io.in1 = in1;
-    io.dsw1 = dswOf(s);
+    // Jr.'s fourth bonus choice is 30,000, and DSW1 bit 7 is unused.
+    io.dsw1 = this.kind === 'jrpacman' ? jrDswOf(s) : dswOf(s);
     const resets = b.resets;
     this.log.length = 0;
     b.runFrame();
@@ -292,7 +301,7 @@ export class PacMachine implements Machine {
     if (n <= 0 || n <= this.high) return;
     const m = this.board.mem;
     toBcd(n).forEach((v, k) => { m[0x4e88 + k] = v; });
-    scoreTiles(n, 4).forEach((t, k) => { m[0x43f2 - k] = t; });
+    this.writeHighTiles(n);
   }
 
   /** Set the high score to `n`, also lower (CONT with SAVE HIGH SCORE off: the restored RAM may hold a high score the
@@ -300,8 +309,13 @@ export class PacMachine implements Machine {
   setHigh(n: number) {
     const m = this.board.mem;
     toBcd(n).forEach((v, k) => { m[0x4e88 + k] = v; });
+    this.writeHighTiles(n);
+  }
+
+  private writeHighTiles(n: number) {
+    const end = this.kind === 'jrpacman' ? 0x4772 : 0x43f2;
     const tiles = n > 0 ? scoreTiles(n, 4) : [0x40, 0x40, 0x40, 0x40, 0x40, 0x40];
-    tiles.forEach((t, k) => { m[0x43f2 - k] = t; });
+    tiles.forEach((t, k) => { this.board.mem[end - k] = t; });
   }
 
   /** Draw the picture from video, colour and sprite RAM, rotated while flipped; `paused` adds PAUSED. */

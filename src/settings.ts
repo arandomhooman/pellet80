@@ -19,6 +19,10 @@ export type BonusCode = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 /** Super Pac-Man's difficulty rank, 0-15 (RANK 0 to RANK F, as its service screen shows it). */
 export type SpRank = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15;
 export interface Settings {
+  jrCoinage: Coinage;
+  jrLives: 1 | 2 | 3 | 5;
+  jrBonus: 10000 | 15000 | 20000 | 30000;
+  jrHard: boolean;
   coinage: Coinage;               // coins needed per credit (free play = no coins)
   lives: 1 | 2 | 3 | 5;           // lives per game
   bonus: 10000 | 15000 | 20000 | 0; // extra life at this score (0 = none)
@@ -51,6 +55,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  jrCoinage: '1c1c', jrLives: 3, jrBonus: 10000, jrHard: false,
   coinage: '1c1c', lives: 3, bonus: 10000, hard: false, speedupPac: false, speedupMs: false, speedupPlus: false,
   altNames: false, cocktail: false, rackTest: false,
   // the Super Pac-Man board's DIP switches as MAME sets them by default
@@ -62,6 +67,10 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /** Every value of each setting, in the order a tap on its value button steps through them (wrapping round). */
 export const OPTIONS = {
+  jrCoinage: ['free', '1c1c', '1c2c', '2c1c'] as Coinage[],
+  jrLives: [1, 2, 3, 5] as Settings['jrLives'][],
+  jrBonus: [10000, 15000, 20000, 30000] as Settings['jrBonus'][],
+  jrHard: [false, true],
   coinage: ['free', '1c1c', '1c2c', '2c1c'] as Coinage[],
   lives: [1, 2, 3, 5] as Settings['lives'][],
   bonus: [10000, 15000, 20000, 0] as Settings['bonus'][],
@@ -149,7 +158,8 @@ export const PAC_BOARD_GAMES: readonly GameKind[] = ['pacman', 'mspac', 'pacplus
 export const READ_AT_RESET: { readonly [K in keyof Settings]?: readonly GameKind[] } = {
   coinage: PAC_BOARD_GAMES, lives: PAC_BOARD_GAMES, bonus: PAC_BOARD_GAMES, hard: PAC_BOARD_GAMES,
   altNames: PAC_BOARD_GAMES,
-  cocktail: [...PAC_BOARD_GAMES, 'superpac'],
+  cocktail: [...PAC_BOARD_GAMES, 'superpac', 'jrpacman'],
+  jrCoinage: ['jrpacman'], jrLives: ['jrpacman'], jrBonus: ['jrpacman'], jrHard: ['jrpacman'],
   spVersion: ['superpac'], spCoinage: ['superpac'], spLives: ['superpac'], spBonus: ['superpac'],
   spRank: ['superpac'], spDemo: ['superpac'],
   ppCoinage: ['pacnpal'], ppLives: ['pacnpal'], ppBonus: ['pacnpal'], ppRank: ['pacnpal'],
@@ -180,8 +190,8 @@ export const isLatched = (k: keyof Settings, kind: GameKind | null): boolean =>
 export const pendingKeys = (latched: Settings, switches: Settings, kind: GameKind): (keyof Settings)[] =>
   LATCHED.filter((k) => isLatched(k, kind) && latched[k] !== switches[k]);
 /** True when game `kind` has a latched switch waiting for its next reset. */
-export const needsReset = (latched: Settings, switches: Settings, kind: GameKind): boolean =>
-  pendingKeys(latched, switches, kind).length > 0;
+export const needsReset = (latched: Settings, switches: Settings, kind: GameKind, versions = true): boolean =>
+  pendingKeys(latched, switches, kind).some(k => k !== 'spVersion' || versions);
 /** What a program takes in from the switches at a reset; the live settings come along unchanged. */
 export const latch = (switches: Settings): Settings => ({ ...switches });
 
@@ -212,6 +222,22 @@ export interface Row {
   needs?: keyof MachineFeatures;
 }
 export const ROWS: readonly Row[] = [
+  {
+    key: 'jrCoinage', label: 'COINAGE', section: 'game', games: ['jrpacman'],
+    help: 'Set credits per coin or use FREE PLAY to start without a coin.',
+  },
+  {
+    key: 'jrLives', label: 'LIVES', section: 'game', games: ['jrpacman'],
+    help: 'Start Jr. Pac-Man with 1, 2, 3 or 5 lives.',
+  },
+  {
+    key: 'jrBonus', label: 'BONUS LIFE', section: 'game', games: ['jrpacman'],
+    help: 'Choose the score for an extra life, from 10000 to 30000 points.',
+  },
+  {
+    key: 'jrHard', label: 'DIFFICULTY', section: 'game', games: ['jrpacman'],
+    help: 'Choose NORMAL or HARD for Jr. Pac-Man.',
+  },
   {
     key: 'coinage', label: 'COINAGE', section: 'board', games: PAC_BOARD_GAMES,
     help: 'This is what one coin buys. 2 COINS 1 CREDIT means you tap COIN twice for each game. ' +
@@ -300,9 +326,8 @@ export const ROWS: readonly Row[] = [
   },
   {
     key: 'saveHigh', label: 'SAVE HIGH SCORE', section: 'all',
-    help: 'ON keeps each game\'s high score between app launches and resets. ' +
-      'OFF starts it afresh at every launch and reset, as the real machine did when you switched it off. ' +
-      'The saved one is not cleared: turn this ON and it is back from the next reset.',
+    help: 'ON keeps high scores, initials and your personal best, even below the cabinet record. ' +
+      'OFF starts fresh at each reset. Turn it back on to use saved scores again after the next reset.',
   },
   {
     key: 'resume', label: 'RESUME LEVEL', section: 'all',
@@ -319,7 +344,7 @@ export const ROWS: readonly Row[] = [
     help: 'ON plays the game\'s sounds in the demo between the title screens. OFF keeps the demo silent.',
   },
   {
-    key: 'rackTest', label: 'RACK TEST', section: 'advanced', games: [...PAC_BOARD_GAMES, 'superpac'],
+    key: 'rackTest', label: 'RACK TEST', section: 'advanced', games: [...PAC_BOARD_GAMES, 'superpac', 'jrpacman'],
     help: 'FITTED adds a SKIP button that clears the level\'s dots and jumps to the end of the level. ' +
       'It\'s a service cheat from the real board. On Super Pac-Man it works the board\'s freeze switch: ' +
       'play stands still while the round ends and the next one is set up, then goes on.',
@@ -407,6 +432,7 @@ export function valueLabel<K extends keyof Settings>(
   key: K, v: Settings[K], s: Pick<Settings, 'spLives' | 'ppLives'> = DEFAULT_SETTINGS,
 ): string {
   switch (key) {
+    case 'jrCoinage':
     case 'coinage': return LABELS.coinage[v as Coinage];
     case 'spCoinage':
     case 'ppCoinage': return LABELS.mappyCoinage[v as MappyCoinage];
@@ -417,10 +443,13 @@ export function valueLabel<K extends keyof Settings>(
     case 'ppBonus': return BONUS_LABELS.pacnpal[s.ppLives === 5 ? 'five' : 'normal'][v as BonusCode];
     case 'bonus': return LABELS.bonus[v as Settings['bonus']];
     case 'swipe': return LABELS.swipe[v as Settings['swipe']];
+    case 'jrLives':
+    case 'jrBonus':
     case 'spLives':
     case 'ppLives':
     case 'lives': return String(v);
     case 'volume': return `${v}%`;
+    case 'jrHard':
     case 'hard': return v ? 'HARD' : 'NORMAL';
     case 'speedupPac':
     case 'speedupMs':
@@ -470,19 +499,21 @@ export function parseSettings(raw: unknown, fallbackPad: PadMode = DEFAULT_SETTI
   }
   return s;
 }
-export function loadSettings(): Settings {
+/** Apply a stored or successfully imported settings object, including the viewport-dependent PAD default. */
+export function applyStoredSettings(raw: Record<string, unknown>): Settings {
   const fb = typeof window !== 'undefined'
     ? defaultPadForViewport(window.innerWidth || screen.width, window.innerHeight || screen.height)
     : DEFAULT_SETTINGS.pad;
+  padExplicit = raw.padExplicit === true
+    || (raw.padExplicit === undefined
+      && ((OPTIONS.pad as unknown[]).includes(raw.pad) || typeof raw.pad === 'boolean'));
+  return parseSettings(raw, fb);
+}
+export function loadSettings(): Settings {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>;
-    padExplicit = raw.padExplicit === true
-      || (raw.padExplicit === undefined
-        && ((OPTIONS.pad as unknown[]).includes(raw.pad) || typeof raw.pad === 'boolean'));
-    return parseSettings(raw, fb);
+    return applyStoredSettings(JSON.parse(localStorage.getItem(KEY) ?? '{}'));
   } catch {
-    padExplicit = false;
-    return { ...DEFAULT_SETTINGS, pad: fb };
+    return applyStoredSettings({});
   }
 }
 export function saveSettings(s: Settings) {

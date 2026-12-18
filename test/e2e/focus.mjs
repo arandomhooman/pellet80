@@ -1,5 +1,5 @@
 // The sound held while the window has no focus (src/app/cabinet.ts holdSoundForFocus), on a development build with the
-// walk's fake audio: a title screen's sound stops at a blur or an unplug (the shell's __pellet80Blur) and goes on when
+// walk's fake audio: a title screen's sound stops at a blur or an unplug (the shell's __pellet80AudioNoisy) and goes on when
 // the focus is back, also when it comes back while the page is still hidden, at a touch, and at a gamepad's coin or
 // start; SETTINGS keeps its own hold.
 //   node test/e2e/focus.mjs --roms <dir> --b <development dist>
@@ -49,8 +49,8 @@ try {
   s = await state();
   check(s.held === false && s.hidden === false, `visible again: sound goes on (${JSON.stringify(s)})`);
 
-  // 3. headphones unplugged (the shell calls __pellet80Blur, no focus change), then a gamepad only: coin and start
-  await p.eval(`window.__pellet80Blur(), true`);
+  // 3. headphones unplugged without losing window focus, then a gamepad only: coin and start
+  await p.eval(`window.__pellet80AudioNoisy(), true`);
   s = await state();
   check(s.held === true, `unplugged on the title: sound held (${JSON.stringify(s)})`);
   await p.eval(`__e2e.connectPad(), true`);
@@ -58,11 +58,22 @@ try {
   await h.padPress(8);   // SELECT: coin
   s = await state();
   check(s.held === false, `the pad's coin: sound goes on (${JSON.stringify(s)})`);
-  await p.eval(`window.__pellet80Blur(), true`);
+  await p.eval(`window.__pellet80AudioNoisy(), true`);
   await h.padPress(9);   // START: 1P, with the credit
   await p.pump(30);
   s = await state();
   check(s.held === false && s.bar === 'play', `the pad's start after another unplug: the game plays with sound (${JSON.stringify(s)})`);
+  // The notification shade can take Android focus while the page stays visible.
+  await p.eval('window.__pellet80Blur(), __e2e.setPad({}, [1, 0]), true');
+  await p.pump(4);
+  check((await state()).bar === 'paused', 'moving the stick while Android lacks focus leaves play paused');
+  await p.eval('window.__pellet80Focus(), true');
+  await p.pump(4);
+  check((await state()).bar === 'paused', 'holding the stick through focus return leaves play paused');
+  await p.eval('__e2e.setPad({}, [0, 0]), true');
+  await p.pump(4);
+  await h.padPress(14);
+  check((await state()).bar === 'play', 'a fresh direction resumes after the stick returns to neutral');
   await p.click('#pauseBtn');
   await p.click('#quitBtn');
   await p.click('#quitBtn');
@@ -72,7 +83,7 @@ try {
   check(s.bar === 'attract', `back on the title (${JSON.stringify(s)})`);
 
   // 4. a touch releases it too
-  await p.eval(`window.__pellet80Blur(), true`);
+  await p.eval(`window.__pellet80AudioNoisy(), true`);
   await p.tap('#screen');
   s = await state();
   check(s.held === false, `a touch: sound goes on (${JSON.stringify(s)})`);

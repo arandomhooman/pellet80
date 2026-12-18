@@ -3,11 +3,12 @@
 // and damaged ones, the game events under way) and what src/games.ts says about saves before a machine runs. Run via
 // `npm test`.
 import { PAC_BOARD, PacMachine, WSG_MAX_WRITES, wsgWords, wsgWrite, type PacSnapshot } from '../src/board/machine.ts';
-import type { GamePack, PacGameKind } from '../src/board/romset.ts';
+import type { GamePack } from '../src/board/romset.ts';
 import { WSG_ENABLE, WSG_ENABLED, WSG_FRAME, WSG_LOG, WSG_LOGGED } from '../src/board/worklet-core.ts';
 import { expectedRomCrc, isSnapshotOf } from '../src/games.ts';
 import type { GameKind, Machine } from '../src/machine.ts';
 import { DEFAULT_SETTINGS } from '../src/settings.ts';
+import { jrOffset } from '../src/board/render.ts';
 
 declare const process: { exit(c: number): void };
 let fails = 0;
@@ -21,7 +22,7 @@ const blankPack = (kind: GameKind): GamePack => ({
   waves: Array.from({ length: 8 }, () => new Array(32).fill(0)),
 });
 /** The games on the Pac-Man board. */
-const PAC_GAMES: readonly PacGameKind[] = ['pacman', 'mspac', 'pacplus'];
+const PAC_GAMES = ['pacman', 'mspac', 'pacplus'] as const;
 const make = (kind: GameKind = 'pacman') => new PacMachine({ ...DEFAULT_SETTINGS }, blankPack(kind));
 
 // ---- what runs, and what the sound driver gets
@@ -193,7 +194,7 @@ const programPack = (code: readonly number[], data: Record<number, number> = {})
 
 // ---- each game takes its own SPEEDUP setting and ignores the other games' ones
 {
-  const own: Record<PacGameKind, 'speedupPac' | 'speedupMs' | 'speedupPlus'> =
+  const own: Record<typeof PAC_GAMES[number], 'speedupPac' | 'speedupMs' | 'speedupPlus'> =
     { pacman: 'speedupPac', mspac: 'speedupMs', pacplus: 'speedupPlus' };
   for (const kind of PAC_GAMES) {
     const m = make(kind);
@@ -219,6 +220,45 @@ const programPack = (code: readonly number[], data: Record<number, number> = {})
   check(crc('pacman') === 0x6e8347cf && crc('mspac') === 0x6f06848b && crc('pacplus') === 0,
     'expected program CRCs (Pac-Man Plus has none fixed)');
   check(crc('superpac') === 0 && crc('pacnpal') === 0, 'Super Pac-Man board games: 0 without their chips');
+}
+
+// A hand-written Z80 program jumps to upper ROM, selects video banks, and scrolls the maze.
+{
+  const pack = blankPack('jrpacman');
+  pack.views.pac.set([0xc3, 0x00, 0xc0]);
+  pack.views.pac.set([
+    0x3e, 0x01, 0x32, 0x74, 0x50, 0x32, 0x75, 0x50,
+    0x32, 0x70, 0x50, 0x32, 0x71, 0x50, 0x32, 0x73, 0x50,
+    0x32, 0x00, 0x4e, 0x3e, 0xfc, 0xd3, 0,
+    0x3e, 0x75, 0x32, 0x80, 0x50, 0x32, 0x34, 0x48,
+    0x3a, 0x34, 0x48, 0x32, 0x34, 0x4c, 0x76,
+  ], 0xc000);
+  const m = new PacMachine({ ...DEFAULT_SETTINGS, jrBonus: 30000 }, pack);
+  m.frame();
+  check(m.booted && m.board.io.dsw1 === 0xf9, 'Jr. executes upper ROM and reads 30K bonus DIP');
+  check(m.board.mem[0x4c34] === 0x75, 'Jr. reads and writes expansion RAM');
+  check(m.board.jrVideo?.join() === '1,1,0,1,1,1,0,0,117', 'Jr. video latch and scroll writes');
+  const saved = m.snapshot();
+  m.board.jrVideo!.fill(0);
+  m.restore(saved);
+  check(m.board.jrVideo![8] === 117 && m.board.jrVideo![5] === 1, 'Jr. CONT restores banks and pixel scroll');
+  for (const jrVideo of [undefined, [1], [2, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0, 256]]) {
+    let rejected = false;
+    try { m.restore({ ...saved, board: { ...saved.board, jrVideo } }); } catch { rejected = true; }
+    check(rejected && JSON.stringify(m.snapshot()) === JSON.stringify(saved), 'Jr. bad display state refused without mutation');
+  }
+  m.injectHigh(654320);
+  check(m.high === 654320 && m.board.mem[0x4772] === 6 && m.board.mem[0x43f2] === 0, 'Jr. fixed HUD high score');
+  m.setHigh(0);
+  check(!m.high && m.board.mem.slice(0x476d, 0x4773).every(n => n === 0x40), 'Jr. score RESET blanks the fixed HUD');
+  m.board.mem[0x4e00] = 3;
+  m.board.mem[0x4e04] = 3;
+  m.board.mem[0x4e9c] = 1;
+  check(m.events().length === 0, 'Jr. prize bounces do not signal extra lives');
+  m.board.mem[0x4e9c] = 4;
+  check(m.events().join() === 'extraLife' && m.events().length === 0, 'Jr. bit 2 grants one extra-life event');
+  check(jrOffset(1, 11) === 0x772 && jrOffset(2, 53) === 0x40 && jrOffset(33, 0) === 0x6ff,
+    'Jr. fixed HUD and both corners of the scrolling map');
 }
 
 console.log(fails ? `${fails} failures` : 'MACHINE OK');

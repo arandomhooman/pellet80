@@ -398,6 +398,26 @@ const inputs = (m: MappyMachine) => {
   check(!m.playing && m.lives === 2, 'out of play: the count as it stands');
 }
 
+// Pac & Pal keeps the previous game's inactive block until P2 starts. CONT reads these scores after RESET.
+{
+  const p = make('pacnpal');
+  boot(p);
+  const r = p.board.ram;
+  r[0x0839] = 0xff;
+  r.set([1, 0x50, 0], 0x1999);
+  for (const flags of [0x15, 0xbd]) {
+    r[0x1023] = flags;
+    check(p.scores.join() === '0,0', '1P and the first 2P turn ignore stale points');
+  }
+  r.set([1, 0x35, 0], 0x116a);
+  r[0x1023] = 0x9e;
+  check(p.scores.join() === '50010,35010', 'P2 playing keeps the first player’s score');
+  for (const flags of [0x9d, 0x95]) {
+    r[0x1023] = flags;
+    check(p.scores.join() === '35010,50010', 'P1 playing again keeps P2 points even after P2 is out');
+  }
+}
+
 // ---- the high score: RAM and the HUD digits
 {
   const m = make('superpac');
@@ -415,7 +435,15 @@ const inputs = (m: MappyMachine) => {
   m.setHigh(500);
   check(m.high === 500 && [...r.subarray(0x03ee, 0x03f5)].join() === [0x30, 0x30, 0x35, 0x20, 0x20, 0x20, 0x20].join(),
     'setHigh also lowers it');
+  r.set([0, 0x50, 0, 3], 0x1000);
+  r.set([0, 0x40, 0, 2], 0x1040);
+  r[0x10c7] = 0;
+  r[0x108b] = 1;
   m.setHigh(0);
+  check(m.scores.join() === '50000,40000', 'CONT keeps scores in an active game');
+  r[0x10c7] = 1;
+  m.setHigh(0);
+  check(m.scores.join() === '0,0' && r[0x1003] === 3 && r[0x1043] === 2, 'idle RESET clears only the old score bytes');
   check(m.high === 30000 && m.defaultHigh === 30000, `setHigh(0) puts back the boot high score (${m.high})`);
 
   const p = make('pacnpal');

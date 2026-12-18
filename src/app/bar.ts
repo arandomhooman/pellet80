@@ -72,7 +72,7 @@ export function syncUi() {
   quitBtn.textContent = quitArmed ? 'QUIT?' : 'QUIT';
   quitBtn.classList.toggle('confirm', quitArmed);
 
-  const level = mode === 'attract' ? savedGame()?.level ?? 0 : 0;
+  const level = mode === 'attract' && session.machine?.settled ? savedGame()?.level ?? 0 : 0;
   if (!level) startConfirm.disarm();
   p1Btn.classList.toggle('confirm', startConfirm.armed('1', now));
   p2Btn.classList.toggle('confirm', startConfirm.armed('2', now));

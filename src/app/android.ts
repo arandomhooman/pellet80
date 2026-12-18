@@ -7,9 +7,11 @@ declare global {
     __pellet80Booted?: boolean;
     /** Android Back (MainActivity calls it): true = handled here; false = nothing to close, the app may exit. */
     __pellet80Back?: () => boolean;
-    /** The window lost focus (notification shade, call heads-up, overlay) or the headphones were unplugged. */
+    /** The window lost focus (notification shade, call heads-up, overlay). */
     __pellet80Blur?: () => void;
     __pellet80Focus?: () => void;
+    /** Audio is moving to the speaker, e.g. after unplugging headphones. */
+    __pellet80AudioNoisy?: () => void;
     /** MainActivity's JavascriptInterface. */
     AndroidApp?: {
       setKeepScreenOn?: (on: boolean) => void;

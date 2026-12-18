@@ -86,7 +86,7 @@ public class MainActivity extends Activity {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction()) && webView != null) {
-                webView.evaluateJavascript("window.__pellet80Blur && window.__pellet80Blur()", null);
+                webView.evaluateJavascript("window.__pellet80AudioNoisy && window.__pellet80AudioNoisy()", null);
             }
         }
     };

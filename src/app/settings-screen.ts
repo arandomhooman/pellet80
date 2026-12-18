@@ -17,7 +17,7 @@ import { buzz } from './frame.ts';
 import { applyScalingSetting, updateGestureExclusion } from './layout.ts';
 import { focusIfShown } from './menu.ts';
 import { gameClass, gameLabel, restartGame } from './picker.ts';
-import { clearStoredHigh, dropSavedHigh, saveHigh, storedHigh, storedHighTable } from './saves.ts';
+import { clearStoredHigh, dropSavedHigh, personalBest, saveHigh, storedHigh, storedHighTable } from './saves.ts';
 import { quitConfirm, session, settings, sound, startConfirm, uiState } from './state.ts';
 
 /** The screen was opened over a paused game: the rows a game in progress must not change are locked. It cannot change
@@ -161,7 +161,7 @@ function highScoreResetRow(kind: GameKind) {
     'HIGH SCORE',
     'About HIGH SCORE reset',
     'help-resetHigh',
-    'Clears the saved high score of this game only: the other games keep theirs, and imported ROMs stay. ' +
+    'Clears the personal best, high score and initials for this game. Other games and imported ROMs stay. ' +
       'Tap twice to confirm.',
     'val danger',
   );
@@ -181,14 +181,18 @@ function highScoreResetRow(kind: GameKind) {
     // (even when the top score equals the default). Otherwise the row shows the fresh score on the value button, as
     // the game does. The board knows its boot default from its last boot, so in test mode too; the running score counts
     // only while booted. Over a paused game RESET is locked, like SAVE HIGH SCORE above it: the game holds the score.
-    const { live, score: shownScore } = highRowState({
+    const stored = storedHigh(kind);
+    const record = highRowState({
       fresh: m?.defaultHigh ?? 0,
-      stored: storedHigh(kind),
+      stored,
       storedTable: storedHighTable(kind),
       booted: !!m?.booted,
       running: m?.high ?? 0,
       hasCustomTable: !!m?.hasCustomTable,
     });
+    const best = personalBest(kind);
+    const live = record.live || best > 0 || stored > 0;
+    const shownScore = live ? Math.max(best, stored, record.live ? record.score : 0) : record.score;
     const armed = highConfirm.armed('high', performance.now());
     value.disabled = !live || inGame;
     line.classList.toggle('locked', inGame);
@@ -224,7 +228,7 @@ function highScoreResetRow(kind: GameKind) {
  *  at its last reset. Never over a paused game, whose rows with the * are locked and which a restart would end. */
 function restartOffered(): boolean {
   const m = session.machine;
-  return !!m && !inGame && !!session.latched && needsReset(session.latched, settings, m.kind);
+  return !!m && !inGame && !!session.latched && needsReset(session.latched, settings, m.kind, m.features.versions);
 }
 
 /** The RESTART TO APPLY button under the note: shown while restartOffered, it closes the screen and powers the game

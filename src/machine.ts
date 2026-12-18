@@ -10,11 +10,12 @@ import type { HighTable } from './highscore.ts';
 import type { Settings } from './settings.ts';
 
 /** The games, by the id the app stores them under (the picker's data-game, the per-game storage keys). */
-export type GameKind = 'pacman' | 'mspac' | 'pacplus' | 'superpac' | 'pacnpal';
+export type GameKind = 'pacman' | 'mspac' | 'pacplus' | 'superpac' | 'pacnpal' | 'jrpacman';
 /** Every game, in picker order. */
-export const ALL_GAMES: readonly GameKind[] = ['pacman', 'mspac', 'pacplus', 'superpac', 'pacnpal'];
+export const ALL_GAMES: readonly GameKind[] = ['pacman', 'mspac', 'pacplus', 'superpac', 'pacnpal', 'jrpacman'];
 /** Each game's name as the picker, MANAGE ROMS, the status line and the SETTINGS headings show it. */
 export const GAME_NAMES: Readonly<Record<GameKind, string>> = {
+  jrpacman: 'JR. PAC-MAN',
   pacman: 'PAC-MAN', mspac: 'MS. PAC-MAN', pacplus: 'PAC-MAN PLUS', superpac: 'SUPER PAC-MAN', pacnpal: 'PAC & PAL',
 };
 
@@ -47,6 +48,8 @@ export interface MachineFeatures {
 }
 
 export interface Machine {
+  /** The program actually loaded, independent of a pending VERSION change. */
+  readonly version?: 'namco' | 'midway';
   // ---- what runs
   /** The game. */
   readonly kind: GameKind;

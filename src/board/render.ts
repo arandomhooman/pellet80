@@ -38,34 +38,89 @@ class TileLayer {
   }
 }
 
+/** Jr.'s 54-column playfield scrolls under a fixed two-row HUD at each end. */
+export function jrOffset(row: number, col: number): number {
+  if (row >= 2 && row < 34) return (55 - col) * 32 + row - 2;
+  return 0x700 + ((row + 2) & 3) * 32 + 29 - col;
+}
+
+class JrLayer {
+  private readonly canvas = document.createElement('canvas');
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly shadow = new Int32Array(54 * ROWS).fill(-1);
+  constructor() {
+    this.canvas.width = 54 * 8;
+    this.canvas.height = H;
+    this.ctx = this.canvas.getContext('2d')!;
+  }
+  draw(ctx: CanvasRenderingContext2D, mem: Uint8Array, regs: Uint8Array, bank: number) {
+    const priority = !!regs[3];
+    for (let row = 0; row < ROWS; row++) {
+      const hud = row < 2 || row >= 34;
+      for (let col = 0; col < (hud ? COLS : 54); col++) {
+        const o = jrOffset(row, col);
+        const tile = mem[0x4000 + o] | (regs[4] << 8);
+        const color = (mem[0x4000 + (hud ? o + 0x80 : o & 31)] & 31) | bank;
+        const i = row * 54 + col, key = (tile << 8) | color | (priority ? 128 : 0);
+        if (this.shadow[i] === key) continue;
+        this.shadow[i] = key;
+        if (priority) this.ctx.clearRect(col * 8, row * 8, 8, 8);
+        this.ctx.drawImage(tileCanvas(tile, color, priority), col * 8, row * 8);
+      }
+    }
+    ctx.drawImage(this.canvas, 0, 0, W, 16, 0, 0, W, 16);
+    ctx.drawImage(this.canvas, 0, H - 16, W, 16, 0, H - 16, W, 16);
+    // The hardware scrolls the native Y axis. Portrait rotation makes that leftward in the source.
+    const from = (this.canvas.width - W - regs[8] + this.canvas.width) % this.canvas.width;
+    const first = Math.min(W, this.canvas.width - from);
+    ctx.drawImage(this.canvas, from, 16, first, 256, 0, 16, first, 256);
+    if (first < W) ctx.drawImage(this.canvas, 0, 16, W - first, 256, first, 16, W - first, 256);
+  }
+}
+
 /** PAUSED: where the game writes READY! (row 20, from column 11), in its lettering, over the sprites, on a black strip
  *  of that row with one blank cell before and after the word, as the game spaces its own words: no sprite and none of
  *  the game's text in that row (GAME OVER) runs into it, and the rows above and below stay whole. */
 const PAUSE_ROW = 20, PAUSE_COL = 11, PAUSE_TEXT = 'PAUSED';
 
 let layer: TileLayer | null = null;
-export function resetRenderCache() { layer = null; }
+let jrLayer: JrLayer | null = null;
+export function resetRenderCache() { layer = null; jrLayer = null; }
 
 /** Undo the IRQ's two RLCAs (0x00E4-0x0111): hardware sprite byte back to ROM sprite code. */
 export const hwToRomCode = (b: number): number => ((b >> 2) | (b << 6)) & 0xff;
 const emuSlots: HwSprite[] = Array.from({ length: 8 }, () => ({ code: 0, color: 0, b0: 0, b1: 0 }));
 
-export function renderBoard(ctx: CanvasRenderingContext2D, b: Board, paused: boolean) {
-  if (!layer) layer = new TileLayer();
-  const mem = b.mem;
-  layer.update(mem);
+function background(ctx: CanvasRenderingContext2D, b: Board, bank: number) {
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   if (b.latch[3]) {
     ctx.translate(W, H);
     ctx.scale(-1, -1);
   }
-  ctx.drawImage(layer.canvas, 0, 0);
+  if (b.jrVideo) {
+    (jrLayer ??= new JrLayer()).draw(ctx, b.mem, b.jrVideo, bank);
+  } else {
+    layer ??= new TileLayer();
+    layer.update(b.mem);
+    ctx.drawImage(layer.canvas, 0, 0);
+  }
   ctx.restore();
+}
+
+export function renderBoard(ctx: CanvasRenderingContext2D, b: Board, paused: boolean) {
+  const mem = b.mem, jr = b.jrVideo;
+  const bank = jr ? (jr[0] << 6) | (jr[1] << 5) : 0;
+  if (jr?.[3]) {
+    ctx.save();
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  } else background(ctx, b, bank);
   for (let n = 0; n < 8; n++) {
     const s = emuSlots[n];
-    s.code = hwToRomCode(mem[0x4ff0 + 2 * n]);
-    s.color = mem[0x4ff1 + 2 * n];
+    s.code = hwToRomCode(mem[0x4ff0 + 2 * n]) | (jr ? jr[5] << 8 : 0);
+    s.color = (mem[0x4ff1 + 2 * n] & 31) | bank;
     s.b0 = b.spriteXY[2 * n];
     s.b1 = b.spriteXY[2 * n + 1];
   }
@@ -85,6 +140,7 @@ export function renderBoard(ctx: CanvasRenderingContext2D, b: Board, paused: boo
     if (wy + 16 > CLIP_TOP && wy < CLIP_BOTTOM) ctx.drawImage(img, x, wy);
   }
   ctx.restore();
+  if (jr?.[3]) background(ctx, b, bank);
   if (paused) {
     ctx.save();
     if (b.latch[3]) {   // turned with the picture, as the game's own text is
@@ -93,7 +149,8 @@ export function renderBoard(ctx: CanvasRenderingContext2D, b: Board, paused: boo
     }
     ctx.fillStyle = '#000';
     ctx.fillRect((PAUSE_COL - 1) * 8, PAUSE_ROW * 8, (PAUSE_TEXT.length + 2) * 8, 8);
-    drawText(ctx, PAUSE_TEXT, PAUSE_ROW, PAUSE_COL, 0x09);
+    // Jr.'s letters use three shades of the HUD colour.
+    drawText(ctx, PAUSE_TEXT, PAUSE_ROW, PAUSE_COL, jr ? 0x08 : 0x09);
     ctx.restore();
   }
 }

@@ -20,6 +20,7 @@ export const MAX_BACKUP_BYTES = 64 * 1024;
  *  progress, which restored again and again would let a game be retried, and not the ROMs. */
 export interface BackupContents {
   highScores: Partial<Record<GameKind, number>>;
+  personalBests?: Partial<Record<GameKind, number>>;
   highTables: Partial<Record<GameKind, HighTable>>;
   settings: Record<string, unknown>;
 }
@@ -27,7 +28,7 @@ export interface BackupContents {
 /** The block's words on the SETTINGS screen, and what it says after EXPORT and IMPORT. */
 export const BACKUP_HEADING = 'BACKUP';
 export const BACKUP_HELP =
-  'A backup holds the high scores of every game and all your settings, but not your ROMs or a game in progress.';
+  'A backup includes personal bests, high scores, initials and settings. ROMs and games in progress stay on this device.';
 export const BACKUP_TEXT = {
   downloaded: 'Backup downloaded.',
   saved: 'Backup saved.',
@@ -44,6 +45,7 @@ export const BACKUP_TEXT = {
   badSetting: 'A setting in this backup has a value this version of Pellet80 does not know. Nothing was changed.',
   readFailed: 'The file could not be read. Nothing was changed.',
   storeFailed: 'The backup could not be stored on this phone. Nothing was changed.',
+  partial: 'Storage failed during import. Some records may have changed. Keep your backup and retry.',
   inGame: 'A game is paused. Import a backup from the title screen. Nothing was changed.',
 } as const;
 
@@ -58,7 +60,7 @@ export function backupText(c: BackupContents, appVersion: string, when: Date): s
   }
   const file = {
     app: BACKUP_APP, format: BACKUP_FORMAT, appVersion, saved: when.toISOString(),
-    highScores, highTables, settings: c.settings,
+    highScores, highTables, personalBests: c.personalBests, settings: c.settings,
   };
   return `${JSON.stringify(file, null, 2)}\n`;
 }
@@ -98,6 +100,16 @@ export function readBackup(text: string): BackupRead {
   if (!isRecord(highScores) || !isRecord(highTables) || !isRecord(settings)) return refuse(BACKUP_TEXT.damaged);
 
   const out: BackupContents = { highScores: {}, highTables: {}, settings: {} };
+  if (raw.personalBests !== undefined) {
+    if (!isRecord(raw.personalBests)) return refuse(BACKUP_TEXT.damaged);
+    out.personalBests = {};
+    for (const kind of ALL_GAMES) {
+      if (!Object.hasOwn(raw.personalBests, kind)) continue;
+      const v = raw.personalBests[kind];
+      if (typeof v !== 'number' || parseHigh(String(v), kind) !== v) return refuse(BACKUP_TEXT.badScore);
+      out.personalBests[kind] = v;
+    }
+  }
   for (const kind of ALL_GAMES) {
     if (!Object.hasOwn(highScores, kind)) continue;
     const v = highScores[kind];

@@ -10,7 +10,7 @@ import { restartClock } from './clock.ts';
 import { presentCrt } from './crt.ts';
 import { ctx } from './dom.ts';
 import { canvasScale } from './layout.ts';
-import { dropSave, saveGame, saveHigh } from './saves.ts';
+import { dropSave, observeScores, saveGame, saveHigh } from './saves.ts';
 import { rawSwitches, releaseHeld, session, settings, sound } from './state.ts';
 
 const AUTOSAVE_MS = 4000;
@@ -42,6 +42,7 @@ export function stepBoard(m: Machine) {
   const wasInGame = m.inGame;
   const wasInNameEntry = m.inNameEntry;
   m.frame();
+  observeScores(m);
   session.dirty = true;
 
   if (sound.streamActive) {
@@ -66,6 +67,7 @@ export function stepBoard(m: Machine) {
       session.dirPulse = 0;
       releaseHeld();
       if (m.booted && !session.testSession) dropSave();
+      saveHigh();
       syncUi();
     } else {
       // leaving name entry: drop any leftover pulse direction (e.g. before P2's turn in 2P) and save completed initials

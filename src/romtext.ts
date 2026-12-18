@@ -102,6 +102,7 @@ function missingHint(r: ImportResult): string | null {
   const { kind, index, missing } = best;
   const labels = missing.map(label);
   if (missing.every((id) => PROM_CHIPS.includes(id))) {
+    if (kind === 'jrpacman') return 'NEED SOUND PROM 7P FROM jrpacman.zip';
     return kind === 'pacplus'
       ? `NEED SOUND PROM FROM pacman.zip / puckman.zip (${labels.join(', ')})`
       : `NEED PROMS FROM puckman.zip (${labels.join(', ')})`;

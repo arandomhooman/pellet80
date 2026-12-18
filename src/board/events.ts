@@ -1,12 +1,12 @@
 // The game events of a frame on the Pac-Man board (src/machine.ts: GameEvent), read from the game's RAM. It
 // remembers the previous frame's values, so each event is reported once, on its rising edge. DOM-free
 // (test/haptics.ts checks it).
-import type { GameEvent } from '../machine.ts';
+import type { GameEvent, GameKind } from '../machine.ts';
 
 const DYING = 0x4da5;            // set the moment a ghost catches the player
 const FRIGHTENED = 0x4da6;       // set while a power pellet is in effect
 const FRIGHT_LEFT = 0x4dcb;      // 16 bits, low byte first: goes back up when another power pellet is eaten
-const SOUND_REQUESTS_1 = 0x4e9c; // bit 0: extra life
+const SOUND_REQUESTS_1 = 0x4e9c;
 const SOUND_REQUESTS_3 = 0x4ebc; // bit 3: ghost eaten, bit 2: fruit eaten
 
 const NONE: readonly GameEvent[] = Object.freeze([]);
@@ -17,6 +17,12 @@ export class PacEvents {
   private frightLeft = 0;
   private requests1 = 0;
   private requests3 = 0;
+  private readonly extraLifeMask: number;
+
+  constructor(kind: GameKind = 'pacman') {
+    // Jr. uses bit 0 for each bounce of a prize and bit 2 for a bonus life.
+    this.extraLifeMask = kind === 'jrpacman' ? 0x04 : 0x01;
+  }
 
   /** A saved game was put back: take its RAM as already seen, so nothing that was under way in it is reported
    *  again. */
@@ -52,10 +58,11 @@ export class PacEvents {
     this.frightened = frightened;
     this.frightLeft = frightLeft;
 
-    if (!died && !(new1 & 0x01) && !powerPellet && !(new3 & 0x0c)) return NONE;
+    const extraLife = new1 & this.extraLifeMask;
+    if (!died && !extraLife && !powerPellet && !(new3 & 0x0c)) return NONE;
     const events: GameEvent[] = [];
     if (died) events.push('death');
-    if (new1 & 0x01) events.push('extraLife');
+    if (extraLife) events.push('extraLife');
     if (powerPellet) events.push('powerPellet');
     if (new3 & 0x08) events.push('ghostEaten');
     if (new3 & 0x04) events.push('fruitEaten');

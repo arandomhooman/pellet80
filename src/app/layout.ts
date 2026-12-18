@@ -10,6 +10,7 @@ import { session, settings } from './state.ts';
 
 /** The game's button as its label names it: what it does in that game ('' for a game without one). */
 const BUTTON_LABELS: Record<GameKind, string> = {
+  jrpacman: '',
   pacman: '', mspac: '', pacplus: '', superpac: 'SPEED', pacnpal: 'FIRE',
 };
 

@@ -4,7 +4,7 @@ import { crc32, unzip, unzipDetailed } from '../src/board/zip.ts';
 import {
   applySpeedupPatch, decodePromPalette, decodeSprites5f, decodeTiles5e, decodeWaves1m,
   decryptPacPlus, importRomBuffers, isGameReady, missingChips, neededChips, BASE_CHIPS, CHIP_SPECS, EXCLUSIVE_CHIPS,
-  UNSUPPORTED_CHIPS,
+  UNSUPPORTED_CHIPS, buildGamePack, EXPECTED_VIEW_CRC,
   GAME_SETS, SUPERPAC_MIDWAY, SUPERPAC_NAMCO, SUPERPAC_SHARED, type ChipId, type ChipPool,
 } from '../src/board/romset.ts';
 import { removeGameRoms, clearAllRoms } from '../src/board/romstore.ts';
@@ -218,7 +218,7 @@ eq(crc32(new TextEncoder().encode('123456789')), 0xcbf43926, 'CRC32 IEEE standar
 
   // Populate synthetic placeholders directly to test 3-game shared-chip bookkeeping
   for (const spec of CHIP_SPECS) pool[spec.id] = new Uint8Array(spec.size);
-  check(ALL_GAMES.every((k) => isGameReady(k, pool)), 'full pool -> all 5 games ready');
+  check(ALL_GAMES.every((k) => isGameReady(k, pool)), 'full pool -> all games ready');
   await removeGameRoms('pacman', pool);
   check(!isGameReady('pacman', pool) && isGameReady('mspac', pool) && isGameReady('pacplus', pool),
     'removing pacman keeps mspac & pacplus ready');
@@ -226,6 +226,8 @@ eq(crc32(new TextEncoder().encode('123456789')), 0xcbf43926, 'CRC32 IEEE standar
   check(!isGameReady('mspac', pool) && isGameReady('pacplus', pool) && !!pool.prom1m && !pool['6e'],
     'removing mspac keeps pacplus & shared 82s126.1m');
   await removeGameRoms('pacplus', pool);
+  check(isGameReady('jrpacman', pool) && !!pool.prom1m, 'removing Plus keeps the Jr. waveform PROM');
+  await removeGameRoms('jrpacman', pool);
   eq(CHIP_SPECS.filter((s) => !!pool[s.id]).length, 22,
     'removing the last Pac-Man board game clears its shared chips and keeps the Super Pac-Man board\'s 22');
   await removeGameRoms('pacnpal', pool);
@@ -411,7 +413,7 @@ eq(crc32(new TextEncoder().encode('123456789')), 0xcbf43926, 'CRC32 IEEE standar
 
   // every pool of whole zips, then each zip and each single chip imported onto it: the line names only games the
   // import added chips to, never an empty chip list, and says LOADED exactly when it completed a chip set
-  const ZIPS: (readonly ChipId[])[] = [PACMAN, MSPAC, PLUS, NAMCO, MIDWAY_OWN, MIDWAY_FULL, PAL, [...PROMS]];
+  const ZIPS: (readonly ChipId[])[] = [PACMAN, MSPAC, PLUS, NAMCO, MIDWAY_OWN, MIDWAY_FULL, PAL, [...PROMS], GAME_SETS.jrpacman[0]];
   const NAMES = Object.entries(GAME_NAMES).sort((a, b) => b[1].length - a[1].length);
   const named = (text: string): GameKind[] => {
     const found: GameKind[] = [];
@@ -440,6 +442,23 @@ eq(crc32(new TextEncoder().encode('123456789')), 0xcbf43926, 'CRC32 IEEE standar
     }
   }
   check(cases > 3000, `the sweep covers the pools (${cases} cases)`);
+}
+
+{
+  const pool: ChipPool = {};
+  const entries = GAME_SETS.jrpacman[0].map(id => {
+    const { size, crc } = CHIP_SPECS.find(s => s.id === id)!;
+    return { name: id + '.bin', data: forgeCrc(size, crc) };
+  });
+  await importRomBuffers(pool, [{ name: 'jrpacman.zip', data: await makeZip(entries) }]);
+  const pack = buildGamePack('jrpacman', pool);
+  eq(pack.romCrc, EXPECTED_VIEW_CRC.jrpacman, 'Jr. decoded 64K image CRC');
+  eq(pack.views.pac[0x00c1], 128, 'Jr. low program PAL correction');
+  eq(pack.views.pac[0x9be5], 5, 'Jr. upper program PAL correction');
+  eq(pool.jr8d![0xc1], 0, 'original chips unchanged');
+  eq(Object.keys(pack.gfx.tiles).length, 512, 'Jr. character banks');
+  eq(Object.keys(pack.gfx.sprites).length, 128, 'Jr. sprite banks');
+  eq(Object.keys(pack.gfx.palette).length, 128, 'Jr. palette banks');
 }
 
 if (fails) { console.error(`romset: ${fails} failure(s)`); process.exit(1); }

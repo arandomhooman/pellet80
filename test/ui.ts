@@ -22,7 +22,7 @@ declare const process: { exit(c: number): void };
 {
   const order = (s: string) => ROWS.filter((r) => r.section === s).map((r) => r.label).join(',');
   check(
-    order('game') === 'SPEEDUP,SPEEDUP,SPEEDUP,VERSION,COINAGE,LIVES,BONUS LIFE,DIFFICULTY,COINAGE,LIVES,' +
+    order('game') === 'COINAGE,LIVES,BONUS LIFE,DIFFICULTY,SPEEDUP,SPEEDUP,SPEEDUP,VERSION,COINAGE,LIVES,BONUS LIFE,DIFFICULTY,COINAGE,LIVES,' +
       'BONUS LIFE,DIFFICULTY',
     `rows of a game alone: ${order('game')}`,
   );
@@ -91,7 +91,7 @@ declare const process: { exit(c: number): void };
   check(help('scaling').endsWith('On some screens that makes the picture quite a bit smaller.'),
     'SCALING help: says the picture can come out quite a bit smaller');
   const rack = ROWS.find((r) => r.key === 'rackTest')!;
-  check(rack.games?.join() === 'pacman,mspac,pacplus,superpac' && /On Super Pac-Man it works the board's freeze switch/
+  check(rack.games?.join() === 'pacman,mspac,pacplus,superpac,jrpacman' && /On Super Pac-Man it works the board's freeze switch/
     .test(rack.help), `RACK TEST: the Pac-Man board's games and Super Pac-Man, its help says what SKIP does there (${rack.games})`);
 }
 
@@ -272,6 +272,10 @@ function rowFits(k: keyof Settings, value: string, w: number): boolean {
   sw.volume = 25; sw.showTest = true; sw.rackTest = true; sw.resume = false;
   check(ALL_GAMES.every((k) => !needsReset(latched, sw, k) && pendingKeys(latched, sw, k).length === 0),
     'live settings never wait for a restart');
+  const midway = { ...sw, spVersion: 'midway' as const };
+  check(needsReset(latched, midway, 'superpac', true) && !needsReset(latched, midway, 'superpac', false) &&
+    !needsReset(midway, latched, 'superpac', false), 'VERSION waits for restart only when both programs are available');
+  check(needsReset(latched, { ...midway, spLives: 5 }, 'superpac', false), 'fallback still offers restart for LIVES');
   sw.lives = 5; sw.cocktail = true; sw.ppLives = 5;
   check(needsReset(latched, sw, 'pacman') && pendingKeys(latched, sw, 'pacman').join() === 'lives,cocktail',
     `latched changes are pending until the next reset (${pendingKeys(latched, sw, 'pacman')})`);
@@ -299,6 +303,8 @@ function rowFits(k: keyof Settings, value: string, w: number): boolean {
   const allGames = (mark: string) => `ALL GAMES: 2P ORIENTATION${mark},SAVE HIGH SCORE,RESUME LEVEL`;
   const app = 'APP: VOLUME,HAPTICS,PAD,SWIPE SENSITIVITY';
   const want: Record<string, string> = {
+    jrpacman: `JR. PAC-MAN: COINAGE *,LIVES *,BONUS LIFE *,DIFFICULTY * / ${allGames(' *')} / ` +
+      `ADVANCED SETTINGS: RACK TEST,TEST BUTTONS,SCREEN EFFECT,SCALING / ${app}`,
     pacman: `PAC-MAN: SPEEDUP / ${board} / ${allGames(' *')} / ` +
       `ADVANCED SETTINGS: GHOST NAMES *,RACK TEST,TEST BUTTONS,SCREEN EFFECT,SCALING / ${app}`,
     mspac: `MS. PAC-MAN: SPEEDUP / ${board} / ${allGames(' *')} / ` +

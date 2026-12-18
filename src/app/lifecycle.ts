@@ -52,7 +52,18 @@ function lostFocus() {
   holdSoundForFocus();
 }
 
+let gamepadFocus: ((focused: boolean) => void) | undefined;
+export function bindGamepadFocus(handler: typeof gamepadFocus) { gamepadFocus = handler; }
+
 export function wireLifecycle() {
+  // A native overlay can take focus without hiding the WebView. Both focus signals must return.
+  let nativeFocus = true, pageFocus = true;
+  function focusChanged() {
+    const active = nativeFocus && pageFocus;
+    gamepadFocus?.(active);
+    if (active) releaseSoundHold();
+    else lostFocus();
+  }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       releaseHeld();
@@ -73,14 +84,14 @@ export function wireLifecycle() {
     saveHigh();
     saveGame();
   });
-  addEventListener('blur', lostFocus);
+  addEventListener('blur', () => { pageFocus = false; focusChanged(); });
   // the held sound goes on when the focus is back, and at a touch or a key (unplugged headphones take no focus
   // away); a gamepad's coin, start and stick release it in src/app/cabinet.ts and controls.ts
-  addEventListener('focus', releaseSoundHold);
+  addEventListener('focus', () => { pageFocus = true; focusChanged(); });
   addEventListener('pointerdown', releaseSoundHold, true);
   addEventListener('keydown', releaseSoundHold, true);
-  // MainActivity calls these: on focus loss or unplugged headphones, when the focus is back, and for the Back button
-  window.__pellet80Blur = lostFocus;
-  window.__pellet80Focus = releaseSoundHold;
+  window.__pellet80Blur = () => { nativeFocus = false; focusChanged(); };
+  window.__pellet80Focus = () => { nativeFocus = true; focusChanged(); };
+  window.__pellet80AudioNoisy = lostFocus;   // unplugging headphones has no matching focus event
   window.__pellet80Back = handleBack;
 }

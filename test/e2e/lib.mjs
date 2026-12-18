@@ -255,9 +255,12 @@ export class Page {
     if (type === 'touchMove') await this.flushInput();
   }
   /** A finger swipe from (x, y) by (dx, dy) in `steps` moves. */
-  async swipe(x, y, dx, dy, steps = 6) {
+  async swipe(x, y, dx, dy, steps = 6, framesPerMove = 0) {
     await this.touchStart(x, y);
-    for (let k = 1; k <= steps; k++) await this.touchMove(x + (dx * k) / steps, y + (dy * k) / steps);
+    for (let k = 1; k <= steps; k++) {
+      await this.touchMove(x + (dx * k) / steps, y + (dy * k) / steps);
+      if (framesPerMove) await this.pump(framesPerMove);
+    }
     await this.touchEnd();
   }
   async key(key, { up = true, down = true } = {}) {

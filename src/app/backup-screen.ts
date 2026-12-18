@@ -97,7 +97,8 @@ async function importFile(file: File | undefined) {
     }
     sound.setVolume(settings.volume / 100);
     block.close();
-    if (session.machine) restartGame();
+    // IMPORT has already saved the outgoing board. Saving it again can overwrite imported initials.
+    if (session.machine) restartGame(true);
     showToast(result.keptHigher ? `${BACKUP_TEXT.imported} ${BACKUP_TEXT.keptHigher}` : BACKUP_TEXT.imported, 5000);
   } finally {
     backupInput.value = '';

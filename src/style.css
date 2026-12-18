@@ -245,6 +245,7 @@ body.land.nopad.hasfire #pad { display: grid; }
 #roms .rom-title.plus, #dip .games .plus { color: #39ff14; }
 #roms .rom-title.super, #dip .games .super { color: #00ffff; }
 #roms .rom-title.pal, #dip .games .pal { color: #c8a2ff; }
+#roms .rom-title.jr, #dip .games .jr { color: #ff9955; }
 /* a list of names wraps between names, never inside one */
 #dip h2.games { color: #dedeff; }
 #dip h2.games span { white-space: nowrap; }
@@ -293,10 +294,12 @@ body.land.nopad.hasfire #pad { display: grid; }
 }
 #picker #pickMs { color: #ffb8de; }
 #picker #pickPlus { color: #39ff14; }
-#picker #pickSuper { color: #00ffff; }
+#picker #pickSuper, #picker #pickSuperOther { color: #00ffff; }
+#picker .pick-inner > button[hidden] { display: none; }
+#picker #pickJr, #byoHelp .hl-jr { color: #ff9955; }
 #picker #pickPal { color: #c8a2ff; }
-/* five games on a short screen: tighter buttons; a landscape phone puts them side by side */
-@media (max-height: 760px) {
+/* Short screens use tighter buttons. Landscape phones put them side by side. */
+@media (max-height: 900px) {
   #picker .pick-inner { gap: 14px; }
   #picker .pick-inner > button { min-height: 58px; padding: 8px 14px; gap: 6px; }
 }
@@ -315,7 +318,7 @@ body.land.nopad.hasfire #pad { display: grid; }
 #picker .pick-tag.part { color: #ffb851; }
 #picker .pick-tag.saved { color: #ffff00; }
 /* the high score kept for the game (SAVE HIGH SCORE), on a line of its own under the tag */
-#picker .pick-high { font-size: min(8.5px, 2.2vw); letter-spacing: 0.4px; color: #dedeff; }
+#picker .pick-high { font-size: min(8.5px, 2.2vw); letter-spacing: 0.4px; color: #dedeff; white-space: pre-line; line-height: 1.5; }
 #picker .pick-high[hidden] { display: none; }
 #byoTools { width: min(320px, 100%); display: flex; flex-direction: column; gap: 12px; flex-shrink: 0; }
 #byoTools .byo-row { display: flex; gap: 8px; align-items: stretch; }

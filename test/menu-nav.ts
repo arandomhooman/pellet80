@@ -169,9 +169,15 @@ const box = (left: number, top: number, w: number, h: number): Box => ({ left, t
   const oldLog: string[] = [], newLog: string[] = [];
   const old = oldPoller(recorder(oldLog));
   const poller = new PadPoller(recorder(newLog));
+  let disconnected = false;
   for (const f of frames) {
+    // Reconnect at neutral in this comparison. Held buttons on reconnect are tested below.
+    if (disconnected && f?.some(g => g?.connected)) {
+      old([pad([])]);
+      poller.step([pad([])]);
+    }
     old(f);
-    poller.step(f);
+    disconnected = !poller.step(f);
   }
   check(oldLog.length > 500, `the random frames give many events (${oldLog.length})`);
   const firstDiff = oldLog.findIndex((e, i) => e !== newLog[i]);
@@ -197,6 +203,37 @@ const box = (left: number, top: number, w: number, h: number): Box => ({ left, t
   const still = [pad([])];
   for (let k = 0; k < 10; k++) idle.step(still);
   check(log.length === 0, 'an idle pad calls nothing');
+  const resumed: string[] = [];
+  const guarded = new PadPoller({
+    onDir: () => resumed.push('direction'), onPrimary: () => resumed.push('a'),
+    onStart1: () => resumed.push('start'), onDisconnect: () => resumed.push('disconnect'),
+  });
+  const down = [pad([15, 0, 9])];
+  guarded.step(down);
+  guarded.suspend();
+  guarded.step(down);
+  guarded.step([pad([15])]);
+  check(resumed.join() === 'direction,start,a', 'held controls do not wake a hidden game');
+  guarded.step(still);
+  guarded.step([pad([0]), pad([])]);
+  guarded.step(still);
+  check(resumed.join() === 'direction,start,a,a', 'a fresh press works and losing a spare pad is harmless');
+  guarded.step([null, pad([15])]);
+  check(resumed.join() === 'direction,start,a,a,disconnect', 'losing the active pad pauses even with a second pad held');
+  guarded.step([null, pad([])]);
+  guarded.step([null, pad([15])]);
+  guarded.step([]);
+  guarded.step(null);
+  guarded.step(down);
+  check(resumed.join() === 'direction,start,a,a,disconnect,direction,disconnect', 'one pause on last disconnect, neutral required on return');
+  for (const disconnectDriver of [true, false]) {
+    const actions: string[] = [];
+    const two = new PadPoller({ onDir: d => actions.push(String(d)), onDisconnect: () => actions.push('pause') });
+    const driver = pad([15]), other = pad([14]);
+    two.step([driver, other]);
+    two.step(disconnectDriver ? [null, other] : [driver, null]);
+    check(actions.join() === (disconnectDriver ? '3,pause' : '3'), 'only the pad whose direction wins owns steering');
+  }
   const g = readGamepad(pad([4, 5]));
   check(g.l1 && g.r1 && !g.a && g.dir === -1, 'L1 and R1 read');
 }

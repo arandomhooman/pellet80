@@ -368,14 +368,16 @@ export const MAPPY_SECTIONS = {
     await h.quit('namco-quit');
     await p.click('#gameBtn');
     o = await h.check('namco-save-tag');
-    h.expect(o.dom.picker.picks.superpac.tag === 'READY · LVL 1 SAVED', `picker: ${o.dom.picker.picks.superpac.tag}`);
+    h.expect(o.dom.picker.picks.superpac.tag === 'NAMCO · LVL 1 SAVED' && o.dom.picker.picks.superpacOther?.tag === 'MIDWAY',
+      'both versions are offered with only Namco saved');
     await h.pickSkip('superpac');
     await h.openSettings();
     await h.setSetting('VERSION', 'MIDWAY');
     await h.settingsDone();
     await p.click('#gameBtn');
     o = await h.check('midway-tag');
-    h.expect(o.dom.picker.picks.superpac.tag === 'READY', `with VERSION MIDWAY the Namco save is not offered: ${o.dom.picker.picks.superpac.tag}`);
+    h.expect(o.dom.picker.picks.superpac.tag === 'MIDWAY' && o.dom.picker.picks.superpacOther?.tag === 'NAMCO · LVL 1 SAVED',
+      'the Namco save stays visible when Midway is selected');
     await h.pickSkip('superpac');
     o = await h.check('midway-title', {}, { shot: true });
     h.expect(barOf(o) === 'attract' && !shown(o, 'contBtn'), 'the Midway title has no CONT');
@@ -398,14 +400,15 @@ export const MAPPY_SECTIONS = {
     h.expect(shown(o, 'contBtn') && o.dom.bar.contBtn.aria === 'Continue level 1', 'the Midway title offers its own CONT');
     await p.click('#gameBtn');
     o = await h.check('midway-save-tag');
-    h.expect(o.dom.picker.picks.superpac.tag === 'READY · LVL 1 SAVED', `picker with VERSION MIDWAY: the Midway save (${o.dom.picker.picks.superpac.tag})`);
+    h.expect(o.dom.picker.picks.superpac.tag === 'MIDWAY · LVL 1 SAVED' && o.dom.picker.picks.superpacOther?.tag === 'NAMCO · LVL 1 SAVED',
+      'both versions show their saved level');
     await h.pickSkip('superpac');
     await h.openSettings();
     await h.setSetting('VERSION', 'NAMCO');
     await h.settingsDone();
     await p.click('#gameBtn');
     o = await h.check('namco-again-tag');
-    h.expect(o.dom.picker.picks.superpac.tag === 'READY · LVL 1 SAVED', `back to NAMCO: the save is offered again (${o.dom.picker.picks.superpac.tag})`);
+    h.expect(o.dom.picker.picks.superpac.tag === 'NAMCO · LVL 1 SAVED', 'Namco is the primary button again');
     await h.pickSkip('superpac');
     o = await h.check('namco-again-title');
     h.expect(shown(o, 'contBtn'), 'and CONT is on the Namco title');
@@ -420,11 +423,8 @@ export const MAPPY_SECTIONS = {
     h.expect(barOf(o) === 'paused', `Namco CONT: back in the game, paused (${barOf(o)})`);
     if (o.machine) h.expect(o.extra.exact === true && o.machine.version === 'namco', `Namco CONT restores the Namco save (${o.machine.version}, exact ${o.extra.exact})`);
     await h.quit('namco-cont-quit');
-    await h.openSettings();
-    await h.setSetting('VERSION', 'MIDWAY');
-    await h.settingsDone();
     await p.click('#gameBtn');
-    await h.pickSkip('superpac');
+    await h.pickSkip('superpacOther');
     await h.touchButton('#contBtn');
     o = await h.check('midway-cont-play', { exact: await contExact(SAVE('superpac.midway')) });
     h.expect(barOf(o) === 'paused' && o.ls[SAVE('superpac')]?.level === 1, `Midway CONT: back in the game, paused, the Namco save still there (${barOf(o)})`);
@@ -437,7 +437,8 @@ export const MAPPY_SECTIONS = {
 
     await p.reload();
     o = await h.check('reload', { idb: true });
-    h.expect(o.dom.picker.picks.superpac.tag === 'READY · LVL 1 SAVED' && o.dom.picker.picks.pacnpal.tag === 'READY', 'the ROMs and the save survive a reload');
+    h.expect(o.dom.picker.picks.superpac.tag === 'NAMCO · LVL 1 SAVED' && o.dom.picker.picks.superpacOther?.tag === 'MIDWAY · LVL 1 SAVED' &&
+      o.dom.picker.picks.pacnpal.tag === 'READY', 'the ROMs and both saves survive a reload');
 
     // the second version in either order, with no Pac-Man board game and then with Pac-Man complete: the line names
     // the version the import added
@@ -819,7 +820,9 @@ export const MAPPY_SECTIONS = {
     o = await h.check('picker-high');
     {
       const kept = Number(o.ls[HIGH('superpac')] || 0);
-      h.expect((o.dom.picker.picks.superpac.high ?? null) === (kept > 0 ? `HIGH SCORE ${kept}` : null),
+      const best = Number(o.ls['pellet80.superpac.best'] || 0);
+      const lines = [best ? `YOUR BEST ${best}` : '', kept > best ? `HIGH SCORE ${kept}` : ''].filter(Boolean);
+      h.expect((o.dom.picker.picks.superpac.high ?? '') === lines.join('\n'),
         `the picker shows the kept high score (${kept}: ${o.dom.picker.picks.superpac.high})`);
       h.expect(o.dom.picker.picks.pacnpal.high === undefined, `none for a game with nothing kept (${o.dom.picker.picks.pacnpal.high})`);
     }
@@ -827,20 +830,18 @@ export const MAPPY_SECTIONS = {
     o = await h.check('high-after-reload', {}, { shot: true });
     if (o.machine) h.expect(o.machine.high === Number(o.ls[HIGH('superpac')]) && o.machine.high >= 30000, `the kept high score is back after power-on (${o.machine.high})`);
     await h.openSettings();
-    // RESET is offered only for a score above the board's own 30,000: the 50,000 a dev build planted above, while a
-    // prod build has stored none (the board's own is nobody's score), and the row then shows the board's own
-    const storedRaw = o.ls[HIGH('superpac')], stored = Number(storedRaw);
+    // RESET also clears personal bests that never beat the factory score.
+    const stored = Math.max(Number(o.ls[HIGH('superpac')] || 0), Number(o.ls['pellet80.superpac.best'] || 0));
     const offered = await h.settingValue('HIGH SCORE');
-    h.expect(offered === (stored > 30000 ? 'RESET' : '30000'), `RESET is offered only for a score above the board's own (${stored}: ${offered})`);
+    h.expect(offered === (stored ? 'RESET' : '30000'), `RESET is offered for a saved score (${stored}: ${offered})`);
     // beside RESET the row shows the score it would clear; with nothing to clear the value button shows the board's own
     const highRow = await h.highRow();
-    h.expect(highRow?.score === (stored > 30000 ? String(stored) : null),
+    h.expect(highRow?.score === (stored ? String(stored) : null),
       `the HIGH SCORE row shows the score beside RESET (${stored}: ${JSON.stringify(highRow)})`);
     await h.clickSetting('HIGH SCORE');
     await h.clickSetting('HIGH SCORE');
     o = await h.check('high-reset', { v: await h.settingValue('HIGH SCORE') });
-    if (stored > 30000) h.expect(!(HIGH('superpac') in o.ls), 'HIGH SCORE RESET clears the stored score');
-    else h.expect(o.ls[HIGH('superpac')] === storedRaw, `with no score above the board's own, the taps change nothing (${o.ls[HIGH('superpac')]})`);
+    h.expect(!(HIGH('superpac') in o.ls) && !('pellet80.superpac.best' in o.ls), 'RESET clears both records');
     if (o.machine) h.expect(o.machine.high === 30000, `and the board shows its own again (${o.machine.high})`);
     h.expect(o.extra.v === '30000', `nothing is left to reset: the row shows the board's own 30,000, as the game does (${o.extra.v})`);
     // TEST BUTTONS, test mode in and out
@@ -1042,6 +1043,7 @@ export const MAPPY_SECTIONS = {
       await press('#screen', 'pointerup', 907);
       await p.pump(2);
       o = await h.check(`swipe-after-${how}`, { paused, tapped });
+      await p.eval(how === 'android' ? 'window.__pellet80Focus()' : "dispatchEvent(new Event('focus'))");
       h.expect(o.extra.paused === 'paused' && o.extra.tapped === 'paused' && barOf(o) === 'play', `${how}: a finger on the maze when the window went: paused, a tap leaves it paused, and the next swipe resumes (${o.extra.paused}, ${o.extra.tapped}, ${barOf(o)})`);
     }
     if (await h.dev()) {
@@ -1147,7 +1149,8 @@ export const MAPPY_SECTIONS = {
     await p.load();
     await h.importRoms('pacman', 'mspacman', 'pacplus', 'superpac', 'pacnpal');
     let o = await h.check('all-five', {}, { shot: true });
-    h.expect(Object.values(o.dom.picker.picks).every((x) => x.tag === 'READY'), 'all five games READY');
+    h.expect(['pacman', 'mspac', 'pacplus', 'superpac', 'pacnpal'].every(k => o.dom.picker.picks[k].tag === 'READY'),
+      'all five imported games READY');
     let pacLayout = null, last = null;
     const order = ['pacman', 'superpac', 'pacnpal', 'superpac', 'pacman', 'mspac', 'superpac', 'pacplus', 'pacnpal', 'pacman'];
     for (const [i, game] of order.entries()) {
@@ -1392,8 +1395,8 @@ export const MAPPY_SECTIONS = {
     h.expect(o.machine.dir === -1 && !o.machine.button && o.extra.ch0 === 0x41,
       `Super Pac-Man: stick centred, button released, slot 0 starts on A (dir ${o.machine.dir}, ch 0x${o.extra.ch0.toString(16)})`);
 
-    // 1) swipe right moves exactly 1 letter (A -> B) and stops
-    await h.swipeMaze(70, 0);
+    // 1) One finger moving over 12 board frames advances exactly one letter.
+    await h.swipeMaze(70, 0, 2);
     await p.pump(12);
     o = await h.check('sp-swipe');
     let ch0 = await h.mval('window.machine.board.ram[0x1138 + 4]');
@@ -1512,6 +1515,13 @@ export const MAPPY_SECTIONS = {
       { score: 30000, stage: 0, name: 'D.D' },
     ];
     await p.eval(`localStorage.setItem('${TABLE('superpac')}', ${JSON.stringify(JSON.stringify(zz))})`);
+    await p.reload();
+    await h.pick('superpac');
+    const booted = await p.pumpUntil('() => window.machine?.booted', 600);
+    h.expect(booted > 0 && await p.eval("!window.machine.settled && document.querySelector('#contBtn').hidden"),
+      'Super Pac-Man: CONT waits for the factory initials table');
+    await p.pumpUntil('() => window.machine.settled', 10);
+    h.expect(await p.eval("!document.querySelector('#contBtn').hidden"), 'Super Pac-Man: CONT appears once the table is ready');
     await h.touchButton('#contBtn');
     o = await h.check('sp-cont-on', { tbl: await h.mval('window.machine.highTable') });
     h.expect(o.extra.tbl?.[0]?.name === 'Z.Z' && o.extra.tbl?.[0]?.score === 55500,
@@ -1615,7 +1625,7 @@ export const MAPPY_SECTIONS = {
       localStorage.setItem('pellet80.pacnpal.table', ${JSON.stringify(JSON.stringify(TBL))}); true`);
     await h.pickSkip('superpac');
     const dev = await h.dev();
-    const HELP = 'A backup holds the high scores of every game and all your settings, but not your ROMs or a game in progress.';
+    const HELP = 'A backup includes personal bests, high scores, initials and settings. ROMs and games in progress stay on this device.';
     const NOTHING = 'Nothing was changed.';
     const block = () => p.eval(`(() => {
       const s = document.querySelector('#dip > section.backup');
