@@ -1,0 +1,4 @@
+- Continue a saved game from the picker or press C on the title screen.
+- Added a first-play hint, an option to skip startup tests and a GitHub link in Settings.
+- Fixed saves around game over, player changes and cabinet settings.
+- Improved save warnings, backup reliability, ROM import retries and archive errors.
