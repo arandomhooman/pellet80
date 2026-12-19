@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: ROM setup guide
+    url: https://github.com/arandomhooman/pellet80#roms
+    about: Check supported games, required ZIPs and missing chips before reporting an import problem.
+  - name: Saves and backups
+    url: https://github.com/arandomhooman/pellet80#saves-and-backups
+    about: Learn how to continue a game, enter initials and transfer records to another device.

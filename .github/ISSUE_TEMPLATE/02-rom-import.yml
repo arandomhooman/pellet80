@@ -1,0 +1,39 @@
+name: ROM import problem
+description: Get help with an incomplete set, missing chips, or a ZIP that won’t load.
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [supported arcade sets and split ZIPs](https://github.com/arandomhooman/pellet80#roms). If **ROMS** appears on the picker, open it to see which chips are missing.
+
+        **Share filenames and messages only.** Do not upload ROMs, link to downloads or ask where to get them.
+  - type: input
+    id: archives
+    attributes:
+      label: Which game and ZIP files did you try?
+      description: Include any parent ZIPs you imported. Omit folder paths.
+      placeholder: Super Pac-Man (Midway), superpacm.zip
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did Pellet80 show?
+      description: Copy the picker message and any missing chip names from ROMS. If there was no message, describe what happened.
+      placeholder: The picker says NEED superpac.zip. ROMS shows 3/9 chips.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What have you tried?
+      description: Mention the order you imported the ZIPs, whether the game was ever READY and, if known, the MAME or FBNeo set version.
+  - type: input
+    id: environment
+    attributes:
+      label: Pellet80 version, device and Android version
+      description: Check Android’s App info for the app version if you can’t get past the picker.
+      placeholder: Pellet80 1.2.0, Pixel 8, Android 15
+    validations:
+      required: true

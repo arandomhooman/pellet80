@@ -1,0 +1,21 @@
+name: Feature or game request
+description: Suggest an improvement to Pellet80 or support for another arcade game.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [supported games](https://github.com/arandomhooman/pellet80#roms) and [existing requests](https://github.com/arandomhooman/pellet80/issues?q=is%3Aissue%20label%3Aenhancement) first.
+        For a game request, the arcade title and revision are enough. Please leave out ROM files and download links.
+  - type: textarea
+    id: request
+    attributes:
+      label: What would you like Pellet80 to support?
+      description: Describe the change or name the arcade game. Include the board or set name if you know it.
+    validations:
+      required: true
+  - type: textarea
+    id: use-case
+    attributes:
+      label: How would you use it?
+      description: A concrete example helps us understand the benefit. Mention your device, controller or current workaround if relevant.

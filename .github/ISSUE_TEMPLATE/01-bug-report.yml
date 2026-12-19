@@ -1,0 +1,65 @@
+name: Bug report
+description: Report a crash, gameplay mismatch, or problem with controls, sound, graphics, or saves.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please [check for an existing report](https://github.com/arandomhooman/pellet80/issues) first. If a game won’t import, use the [ROM import form](https://github.com/arandomhooman/pellet80/issues/new?template=02-rom-import.yml).
+
+        Issues are public. Leave out personal details, backup files, ROMs and ROM download links.
+  - type: dropdown
+    id: game
+    attributes:
+      label: Where does it happen?
+      options:
+        - App startup, game picker or menus
+        - Pac-Man
+        - Ms. Pac-Man
+        - Pac-Man Plus
+        - Super Pac-Man (Namco)
+        - Super Pac-Man (Midway)
+        - Pac & Pal
+        - Jr. Pac-Man
+        - Multiple games or unsure
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include any error message. For an arcade mismatch, mention what you compared it with.
+      placeholder: After I switch back to Pellet80, the game resumes while I’m still holding the stick. I expected it to stay paused.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Include the level, controls or settings that matter. If it only happened once, describe the last thing you did.
+      placeholder: |
+        1. Start a two-player game with a Bluetooth controller.
+        2. Hold the left stick and switch apps.
+        3. Return to Pellet80 without releasing the stick.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Pellet80 version
+      description: Tap SET and scroll down to BUILD. If Pellet80 won’t open, check Android’s App info.
+      placeholder: 1.2.0 or a commit ID
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device model and Android version
+      placeholder: Pixel 8, Android 15
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else that might help?
+      description: A cropped screenshot, WebView version or controller model can help. For a regression, mention the last version that worked.
