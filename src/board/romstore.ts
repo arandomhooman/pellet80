@@ -1,5 +1,5 @@
 // Persistent IndexedDB store for user-imported MAME ROM chips (BYO-ROM mode).
-// Stores the matched raw chips (about 160 KB for all five games) permanently on device.
+// Stores the matched raw chips locally on the device.
 import { ALL_GAMES, type GameKind } from '../machine.ts';
 import { CHIP_SPECS, EXCLUSIVE_CHIPS, GAME_CHIPS, isGameReady, type ChipId, type ChipPool } from './romset.ts';
 import { crc32 } from './zip.ts';
@@ -89,7 +89,7 @@ export async function loadChipPool(limitMs: number | null = STORE_TIMEOUT_MS): P
 }
 
 export async function saveChipPool(pool: ChipPool): Promise<void> {
-  if (typeof indexedDB === 'undefined') return;
+  if (typeof indexedDB === 'undefined') throw new Error('IndexedDB unavailable');
   await inStore('readwrite', 'Failed to save ROMs (storage full or unavailable)', (store) => {
     for (const spec of CHIP_SPECS) {
       const data = pool[spec.id];

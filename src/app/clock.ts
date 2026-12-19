@@ -65,7 +65,7 @@ function displayFrame(now: number) {
       work.hidden(m);
     } else {
       acc += dt;
-      while (acc >= m.frameMs) {
+      while (acc >= m.frameMs && !session.paused && !session.hiddenLeft) {
         acc -= m.frameMs;
         work.step(m);
       }

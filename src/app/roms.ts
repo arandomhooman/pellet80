@@ -131,7 +131,8 @@ async function importRomFiles(files: FileList | null) {
       errors.push(...one.errors);
     }
     let saveError: string | null = null;
-    if (added.size) {
+    // Re-selecting the same ZIP must retry persistence if the previous import only reached memory.
+    if (matched.size) {
       for (const id of added) chipPool[id] = staged[id];
       try {
         await saveChipPool(chipPool);

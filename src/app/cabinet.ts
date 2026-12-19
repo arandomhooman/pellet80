@@ -4,7 +4,7 @@
 import { HIDDEN_FRAMES } from '../hidden.ts';
 import { resumeHigh } from '../highscore.ts';
 import type { Machine } from '../machine.ts';
-import { latch } from '../settings.ts';
+import { latch, needsReset, restoredSwitches } from '../settings.ts';
 import { barMode } from '../ui.ts';
 import { showToast, syncUi } from './bar.ts';
 import { ensureLoop, restartClock } from './clock.ts';
@@ -111,8 +111,12 @@ function resetBegins() {
  *  self-test shows, which a tap may skip (a game picked). Otherwise it runs hidden to the title screen (QUIT, RESTART
  *  TO APPLY): at once, or on a board whose self-test is long, over the next display frames, the screen black meanwhile
  *  (src/app/frame.ts: stepHidden). */
-export function powerOn(m: Machine, selfTest: boolean) {
+export type BootAction = 'pick' | 'continue' | 'restart';
+
+export function powerOn(m: Machine, selfTest: boolean, action: BootAction = 'restart') {
   pendingBootHigh = null;
+  bootAction = action;
+  resumed = false;
   resetBegins();
   if (selfTest) {
     m.powerOn(false);
@@ -133,11 +137,12 @@ export function pressQuit() {
   const m = session.machine;
   if (!m || barMode(uiState()) !== 'paused') return;
   if (!quitConfirm.press('quit', performance.now())) {
-    saveGame();
+    const saved = saveGame();
+    const message = saved ? 'Your game is saved, and CONT picks it up.'
+      : savedGame() ? 'This moment was not saved. CONT will load an earlier save.'
+      : 'This game will be lost.';
     showToast(
-      savedGame()
-        ? 'Press QUIT? again to go back to the title screen. Your game is saved, and CONT picks it up.'
-        : 'Press QUIT? again to go back to the title screen. This game will be lost.',
+      'Press QUIT? again to go back to the title screen. ' + message,
       quitConfirm.ms,
     );
     syncUi();
@@ -172,6 +177,7 @@ export function start(players: 1 | 2) {
     } else {
       dropSave();
       m.pressStart(players);
+      store.set('played', '1');
       showToast(null);
     }
   }
@@ -199,6 +205,9 @@ export function continueGame(): boolean {
   // its reset: without this, CONT in the frame before that reset left the session on, and the game unsaved
   pendingBootHigh = null;
   session.testSession = false;
+  session.latched = restoredSwitches(m.kind, save.switches);
+  resumed = true;
+  store.set('played', '1');
   const current = Math.max(m.defaultHigh, prevHigh, settings.saveHigh ? storedHigh(m.kind) : 0);
   m.setHigh(resumeHigh(settings.saveHigh && !save.noHigh, current, { high: m.high, scores: m.scores }));
   // RESET invalidates only the table carried by the old save. A later import is still current.
@@ -248,6 +257,31 @@ export function pressRack() {
 /** The board whose boot still waits for `settled` before the kept high score and BEST-5 table go back (Super Pac-Man's
  *  boot frame 395 is one frame before 0xC000: JSR 0xEB3B builds the factory table on frame 396). */
 let pendingBootHigh: Machine | null = null;
+let bootAction: BootAction = 'restart';
+let resumed = false;
+
+/** A continued game keeps its original switches. Restore the chosen ones for the next game without losing credits. */
+export function endOfGame(m: Machine) {
+  dropSave();
+  if (!resumed) return;
+  resumed = false;
+  if (session.latched && !needsReset(session.latched, settings, m.kind, m.features.versions)) return;
+  if (m.credits > 0) {
+    showToast('Saved game ended. Open SET and restart to apply your cabinet settings.', 6000);
+    return;
+  }
+  sound.flushStream();
+  session.streamReset = true;
+  powerOn(m, false);
+}
+
+function firstPlayHint(m: Machine) {
+  if (store.get('played') || savedGame()) return;
+  const cost = m.kind === 'superpac' ? settings.spCoinage : m.kind === 'pacnpal' ? settings.ppCoinage
+    : m.kind === 'jrpacman' ? settings.jrCoinage : settings.coinage;
+  const coins = cost.startsWith('3c') ? ' three times' : cost.startsWith('2c') ? ' twice' : '';
+  showToast(cost === 'free' || canStart(1) ? 'Tap 1P to play.' : `Tap COIN${coins}, then 1P to play.`, 6000);
+}
 
 /** The first attract frame after a reset: the machine's status is valid from here, and the switches the program took in
  *  are recorded (those noted when the reset began, or as they stand for a watchdog reset). Writing the kept high score
@@ -266,6 +300,7 @@ export function onBoot() {
   }
   if (m.justBooted) {
     m.justBooted = false;
+    resumed = false;
     session.latched = session.nextLatch ?? latch(settings);
     if (m.kind === 'superpac' && m.version) session.latched.spVersion = m.version;
     session.nextLatch = null;
@@ -282,6 +317,14 @@ export function onBoot() {
     }
     syncUi();   // CONT can be offered now, even if the bar already switched to attract.
     session.dirty = true;
+    const action = bootAction;
+    bootAction = 'restart';
+    if (action === 'continue') {
+      if (savedGame()) continueGame();
+      else showToast('Saved game unavailable. Choose 1P or 2P to start a new game.');
+    } else if (action === 'pick' && !overlayOpen()) {
+      firstPlayHint(m);
+    }
   }
 }
 

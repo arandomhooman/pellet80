@@ -109,8 +109,24 @@ session.machine = {
   kind: 'mspac', booted: true, settled: false, high: 99990, defaultHigh: 0, hasCustomTable: false,
 } as unknown as Machine;
 check(exported().highScores.mspac === 99990, 'EXPORT stores the running board\'s high score first');
+ls.delete('pellet80.mspac.high');
+refused = 'pellet80.mspac.high';
+let rejected = false;
+try { exported(); } catch { rejected = true; }
+check(rejected && !ls.has(refused), 'EXPORT refuses a file when the running score cannot be stored');
+refused = null;
 session.machine = null;
 ls.delete('pellet80.mspac.high');
+
+for (const key of ['high', 'superpac.table', 'superpac.best', 'settings']) {
+  failRead = 'pellet80.' + key;
+  readsBeforeFailure = 0;
+  const before = snapshot();
+  let failed = false;
+  try { exported(); } catch { failed = true; }
+  check(failed && snapshot() === before, `EXPORT aborts on an unreadable ${key} without changing storage`);
+}
+check(exported().highScores.pacman === 54320, 'retry after a read error exports the intact score');
 
 // a fresh install that never stored its settings: PAD is still the screen's default, not a choice
 {

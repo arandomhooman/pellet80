@@ -45,6 +45,7 @@ export interface Settings {
   ppRank: 'a' | 'b' | 'c' | 'd';  // Pac & Pal DIFFICULTY rank (RANK A to RANK D)
   saveHigh: boolean;              // SAVE HIGH SCORE: kept across app starts and resets (the board's RAM forgets it)
   resume: boolean;                // RESUME LEVEL: save the game in progress when the app is paused or closed
+  skipBoot: boolean;              // Run the power-on self-test at full speed offscreen.
   showTest: boolean;              // TEST BUTTONS: the bar's TEST (service switch) button on start screens and paused
   volume: 25 | 50 | 75 | 100;     // VOLUME, percent of full
   haptics: HapticLevel;           // HAPTICS: how hard the buzzes on game events are (src/haptics.ts), or OFF
@@ -61,7 +62,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // the Super Pac-Man board's DIP switches as MAME sets them by default
   spVersion: 'namco', spCoinage: '1c1c', spLives: 3, spBonus: 7, spRank: 0, spDemo: true,
   ppCoinage: '1c1c', ppLives: 3, ppBonus: 6, ppRank: 'a',
-  saveHigh: true, resume: true,   // app options, ON by default (the user's choice; a board keeps neither)
+  saveHigh: true, resume: true, skipBoot: false,
   showTest: false, volume: 100, haptics: 'light', crt: 'off', scaling: 'fit', pad: 'center', swipe: 14,
 };
 
@@ -93,6 +94,7 @@ export const OPTIONS = {
   ppRank: ['a', 'b', 'c', 'd'] as Settings['ppRank'][],
   saveHigh: [true, false],
   resume: [true, false],
+  skipBoot: [false, true],
   showTest: [false, true],
   volume: [100, 75, 50, 25] as Settings['volume'][],
   haptics: ['off', 'light', 'normal', 'strong'] as HapticLevel[],
@@ -169,14 +171,14 @@ export const LATCHED = Object.keys(READ_AT_RESET) as readonly (keyof Settings)[]
 /** Settings that take effect at once, without a reset, in every game. */
 export const LIVE = [
   'speedupPac', 'speedupMs', 'speedupPlus', 'rackTest', 'saveHigh', 'resume', 'showTest', 'volume', 'haptics', 'crt',
-  'scaling', 'pad', 'swipe',
+  'scaling', 'pad', 'swipe', 'skipBoot',
 ] as const satisfies readonly (keyof Settings)[];
 /** The settings that can change while a game is in progress (SETTINGS opened from the paused bar): the app's own
  *  options, which neither the board nor its saved game reads. Every other row is shown but locked until the game is
  *  over or QUIT: the board's switches, and the options that decide what is kept of the game (SAVE HIGH SCORE, RESUME
  *  LEVEL) or change the paused bar (TEST BUTTONS). */
 export const IN_GAME = [
-  'crt', 'scaling', 'volume', 'haptics', 'pad', 'swipe',
+  'crt', 'scaling', 'volume', 'haptics', 'pad', 'swipe', 'skipBoot',
 ] as const satisfies readonly (keyof Settings)[];
 /** Setting `k`'s row is locked while a game is in progress. */
 export const lockedInGame = (k: keyof Settings): boolean => !(IN_GAME as readonly string[]).includes(k);
@@ -194,6 +196,21 @@ export const needsReset = (latched: Settings, switches: Settings, kind: GameKind
   pendingKeys(latched, switches, kind).some(k => k !== 'spVersion' || versions);
 /** What a program takes in from the switches at a reset; the live settings come along unchanged. */
 export const latch = (switches: Settings): Settings => ({ ...switches });
+
+/** Only switches actually read at reset belong to the saved machine. Older saves have no switch history. */
+export function savedSwitches(kind: GameKind, applied: Settings | null) {
+  if (!applied) return undefined;
+  return Object.fromEntries(LATCHED.filter(k => isLatched(k, kind)).map(k => [k, applied[k]]));
+}
+
+export function restoredSwitches(kind: GameKind, raw: unknown): Settings | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const parsed = parseSettings(raw);
+  for (const k of LATCHED) {
+    if (isLatched(k, kind) && (raw as Partial<Settings>)[k] !== parsed[k]) return null;
+  }
+  return parsed;
+}
 
 // ---------------------------------------------------------------- the SETTINGS screen
 /** The blocks of the SETTINGS screen. `game`: the running game's own rows. `board`: the switches the Pac-Man board's
@@ -367,6 +384,10 @@ export const ROWS: readonly Row[] = [
     help: 'FIT makes the picture as big as the screen allows, so a few rows or columns of game pixels come out a ' +
       'little thicker than the rest. WHOLE NUMBER draws every game pixel as the same square of screen pixels, ' +
       'all exactly alike. On some screens that makes the picture quite a bit smaller.',
+  },
+  {
+    key: 'skipBoot', label: 'SKIP STARTUP TEST', section: 'app',
+    help: 'ON runs the startup checks in the background when you pick a game. You can still enter TEST mode.',
   },
   {
     key: 'volume', label: 'VOLUME', section: 'app',

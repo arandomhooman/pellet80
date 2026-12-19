@@ -100,8 +100,12 @@ export interface Machine {
   // ---- status, valid while booted
   /** A game is under way: play, or a start already accepted. False on the attract and start screens. */
   readonly inGame: boolean;
-  /** Play proper, past the start tune: a game is saved only then. */
+  /** Play proper, past the start tune. */
   readonly playing: boolean;
+  /** A player handoff with a valid snapshot, before the next maze starts. */
+  readonly startingTurn?: boolean;
+  /** A service skip must never be captured halfway through. */
+  readonly skipping?: boolean;
   /** The maze is being played, not an intermission or the steps between levels: game events count only then. */
   readonly inMaze: boolean;
   /** Accepting letter input on the program's name-entry screen (the app pulses left/right stick inputs instead of

@@ -37,6 +37,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.TextView;
+import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayInputStream;
@@ -431,6 +432,15 @@ public class MainActivity extends Activity {
 
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            // Only the project's own link may open outside the offline WebView.
+            if (request.isForMainFrame() && "https://github.com/arandomhooman/pellet80".equals(request.getUrl().toString())) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
+                } catch (ActivityNotFoundException | SecurityException e) {
+                    Toast.makeText(MainActivity.this, "No app could open GitHub.", Toast.LENGTH_SHORT).show();
+                }
+                return true;
+            }
             return !isLocalOrigin(request.getUrl());
         }
 

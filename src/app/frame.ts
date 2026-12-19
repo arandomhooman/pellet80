@@ -5,7 +5,7 @@ import { runHidden } from '../hidden.ts';
 import { SCREEN_H, SCREEN_W, type Machine } from '../machine.ts';
 import { vibrate } from './android.ts';
 import { showLamps, syncUi, syncUiIfStatusChanged } from './bar.ts';
-import { onBoot } from './cabinet.ts';
+import { endOfGame, onBoot } from './cabinet.ts';
 import { restartClock } from './clock.ts';
 import { presentCrt } from './crt.ts';
 import { ctx } from './dom.ts';
@@ -40,6 +40,8 @@ export function stepBoard(m: Machine) {
     else m.dir = session.padDir;
   }
   const wasInGame = m.inGame;
+  const wasPlaying = m.playing;
+  const wasStartingTurn = m.startingTurn;
   const wasInNameEntry = m.inNameEntry;
   m.frame();
   observeScores(m);
@@ -59,6 +61,16 @@ export function stepBoard(m: Machine) {
   if (event !== null) buzz(event);
 
   onBoot();
+  // The game-over banner precedes attract by several seconds. Retire the previous life immediately.
+  // Pac & Pal can go straight into the next player's start tune without leaving the game.
+  if (m.inGame && !session.testSession && !m.skipping) {
+    if (m.startingTurn && !wasStartingTurn) {
+      dropSave();
+      saveGame();
+    } else if ((wasPlaying || wasStartingTurn) && !m.playing && !m.startingTurn) {
+      dropSave();
+    }
+  }
   if (m.inNameEntry !== wasInNameEntry) {
     if (m.inNameEntry) {
       // entering name entry: centre the stick carried from maze play, let go of any held touch/button, and drop the
@@ -80,7 +92,7 @@ export function stepBoard(m: Machine) {
     saveHigh();
     // GAME OVER. A reset mid-game keeps the last save, the one TEST brings too: Pac & Pal's program reports itself
     // booted for a frame after its game has ended there (src/app/saves.ts: saveGame)
-    if (wasInGame && m.booted && !session.testSession) dropSave();
+    if (wasInGame && m.booted && !session.testSession) endOfGame(m);
     syncUi();
   }
 }

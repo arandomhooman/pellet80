@@ -649,6 +649,12 @@ export class MappyMachine implements Machine {
   /** Play proper. Not while SKIP runs: a saved game must not hold the closed freeze switch's half-done skip (a
    *  restore opens the switch), so the app takes none until it is over. */
   get playing(): boolean { return this.booted && this.skipT < 0 && this.map.playing(this.board.ram); }
+  /** Pac & Pal plays the start tune again for P2. Bit 5 is clear once P2's block belongs to this game. */
+  get startingTurn(): boolean {
+    if (!this.booted || this.kind !== 'pacnpal') return false;
+    const r = this.board.ram;
+    return this.map.inGame(r) && this.players === 2 && !(r[0x1023] & 0x20) && r[0x1175] > 0 && r[0x1041] === 1;
+  }
   /** The maze is played (not while SKIP runs: no game events then). */
   get inMaze(): boolean { return this.booted && this.skipT < 0 && this.map.inMaze(this.board.ram); }
   /** Active letter-input phase of the name-entry screen. */

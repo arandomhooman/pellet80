@@ -539,8 +539,12 @@ export async function importRomBuffers(
         for (const e of res.entries) if (matchOne(e.data, e.crc)) hits++;
         if (hits === 0) {
           if (res.encryptedCount > 0) errors.push(`${f.name}: encrypted ZIP not supported`);
+          else if (res.nestedCount) errors.push(`${f.name}: nested archive. Import the game ZIP inside it`);
+          else if (res.unsupportedCount) errors.push(`${f.name}: unsupported compression. Repack as ZIP with Deflate or Store`);
           else if (res.corruptCount > 0) errors.push(`${f.name}: corrupt ZIP entry`);
           else unmatchedFiles.push(f.name);
+        } else if (res.unsupportedCount) {
+          errors.push(`${f.name}: some entries use unsupported compression. Repack as ZIP with Deflate or Store`);
         }
       } catch (err) {
         errors.push(`${f.name}: ${err instanceof Error ? err.message : 'could not read ZIP'}`);
@@ -548,7 +552,10 @@ export async function importRomBuffers(
     } else {
       const crc = crc32(bytes);
       if (matchOne(bytes, crc)) continue;
-      if (unsupported(bytes.byteLength, crc)) errors.push(notSupported(f.name));
+      const starts = (...signature: number[]) => signature.every((v, i) => bytes[i] === v);
+      if (starts(0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c) || starts(0x52, 0x61, 0x72, 0x21, 0x1a, 0x07)) {
+        errors.push(`${f.name}: extract the 7Z or RAR archive and zip the chip files as a normal ZIP`);
+      } else if (unsupported(bytes.byteLength, crc)) errors.push(notSupported(f.name));
       else unmatchedFiles.push(f.name);
     }
   }

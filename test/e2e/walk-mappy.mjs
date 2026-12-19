@@ -261,6 +261,9 @@ function sideOf(o, v) {
   return [fx > dx, 'right of the D-pad'];
 }
 
+/** CONT is offered once the board's score table has settled, a frame or two after the title appears. */
+const CONT_SHOWN = `() => !document.getElementById('contBtn').hidden`;
+
 export const MAPPY_SECTIONS = {
   // ------------------------------------------------------------------ importing the two games, VERSION
   async newroms(p, ctx) {
@@ -368,7 +371,9 @@ export const MAPPY_SECTIONS = {
     await h.quit('namco-quit');
     await p.click('#gameBtn');
     o = await h.check('namco-save-tag');
-    h.expect(o.dom.picker.picks.superpac.tag === 'NAMCO · LVL 1 SAVED' && o.dom.picker.picks.superpacOther?.tag === 'MIDWAY',
+    const hasSave = (card, version) => card?.tag === version && card.resume === 'CONT · LVL 1 SAVED';
+    h.expect(hasSave(o.dom.picker.picks.superpac, 'NAMCO') && o.dom.picker.picks.superpacOther?.tag === 'MIDWAY' &&
+      !o.dom.picker.picks.superpacOther.resume,
       'both versions are offered with only Namco saved');
     await h.pickSkip('superpac');
     await h.openSettings();
@@ -376,7 +381,7 @@ export const MAPPY_SECTIONS = {
     await h.settingsDone();
     await p.click('#gameBtn');
     o = await h.check('midway-tag');
-    h.expect(o.dom.picker.picks.superpac.tag === 'MIDWAY' && o.dom.picker.picks.superpacOther?.tag === 'NAMCO · LVL 1 SAVED',
+    h.expect(o.dom.picker.picks.superpac.tag === 'MIDWAY' && hasSave(o.dom.picker.picks.superpacOther, 'NAMCO'),
       'the Namco save stays visible when Midway is selected');
     await h.pickSkip('superpac');
     o = await h.check('midway-title', {}, { shot: true });
@@ -400,7 +405,7 @@ export const MAPPY_SECTIONS = {
     h.expect(shown(o, 'contBtn') && o.dom.bar.contBtn.aria === 'Continue level 1', 'the Midway title offers its own CONT');
     await p.click('#gameBtn');
     o = await h.check('midway-save-tag');
-    h.expect(o.dom.picker.picks.superpac.tag === 'MIDWAY · LVL 1 SAVED' && o.dom.picker.picks.superpacOther?.tag === 'NAMCO · LVL 1 SAVED',
+    h.expect(hasSave(o.dom.picker.picks.superpac, 'MIDWAY') && hasSave(o.dom.picker.picks.superpacOther, 'NAMCO'),
       'both versions show their saved level');
     await h.pickSkip('superpac');
     await h.openSettings();
@@ -408,7 +413,7 @@ export const MAPPY_SECTIONS = {
     await h.settingsDone();
     await p.click('#gameBtn');
     o = await h.check('namco-again-tag');
-    h.expect(o.dom.picker.picks.superpac.tag === 'NAMCO · LVL 1 SAVED', 'Namco is the primary button again');
+    h.expect(hasSave(o.dom.picker.picks.superpac, 'NAMCO'), 'Namco is the primary button again');
     await h.pickSkip('superpac');
     o = await h.check('namco-again-title');
     h.expect(shown(o, 'contBtn'), 'and CONT is on the Namco title');
@@ -424,8 +429,8 @@ export const MAPPY_SECTIONS = {
     if (o.machine) h.expect(o.extra.exact === true && o.machine.version === 'namco', `Namco CONT restores the Namco save (${o.machine.version}, exact ${o.extra.exact})`);
     await h.quit('namco-cont-quit');
     await p.click('#gameBtn');
-    await h.pickSkip('superpacOther');
-    await h.touchButton('#contBtn');
+    await p.click('#pickSuperOther + .pick-resume');
+    await h.untilBar('paused', 200);
     o = await h.check('midway-cont-play', { exact: await contExact(SAVE('superpac.midway')) });
     h.expect(barOf(o) === 'paused' && o.ls[SAVE('superpac')]?.level === 1, `Midway CONT: back in the game, paused, the Namco save still there (${barOf(o)})`);
     if (o.machine) h.expect(o.extra.exact === true && o.machine.version === 'midway', `Midway CONT restores the Midway save (${o.machine.version}, exact ${o.extra.exact})`);
@@ -437,7 +442,7 @@ export const MAPPY_SECTIONS = {
 
     await p.reload();
     o = await h.check('reload', { idb: true });
-    h.expect(o.dom.picker.picks.superpac.tag === 'NAMCO · LVL 1 SAVED' && o.dom.picker.picks.superpacOther?.tag === 'MIDWAY · LVL 1 SAVED' &&
+    h.expect(hasSave(o.dom.picker.picks.superpac, 'NAMCO') && hasSave(o.dom.picker.picks.superpacOther, 'MIDWAY') &&
       o.dom.picker.picks.pacnpal.tag === 'READY', 'the ROMs and both saves survive a reload');
 
     // the second version in either order, with no Pac-Man board game and then with Pac-Man complete: the line names
@@ -783,7 +788,7 @@ export const MAPPY_SECTIONS = {
       locks, note: await p.eval(`document.querySelector('#dip .note.paused')?.textContent ?? null`),
       coinage: await h.settingValue('COINAGE'), resume: await h.settingValue('RESUME LEVEL'), swipe1,
     }, { shot: true });
-    h.expect(open === 'SCREEN EFFECT,SCALING,VOLUME,HAPTICS,PAD,SWIPE SENSITIVITY', `paused: only the app's options are open (${open})`);
+    h.expect(open === 'SCREEN EFFECT,SCALING,SKIP STARTUP TEST,VOLUME,HAPTICS,PAD,SWIPE SENSITIVITY', `paused: only the app's options are open (${open})`);
     h.expect(o.extra.note === 'A game is paused. The greyed settings can be changed from the title screen.', `paused: the note says why (${o.extra.note})`);
     h.expect(o.extra.coinage === before.coinage && o.extra.resume === before.resume, 'paused: a locked row takes no click');
     h.expect(swipe1 !== before.swipe, `paused: an open row steps (${before.swipe} -> ${swipe1})`);
@@ -1102,6 +1107,7 @@ export const MAPPY_SECTIONS = {
     h.expect(o.ls[SAVE('pacnpal')]?.snap === pausedSave?.snap, `TEST from a paused game neither drops nor replaces its save (${JSON.stringify(o.ls[SAVE('pacnpal')])})`);
     await h.touchButton('#testBtn');
     await h.untilBar('attract', 2500);
+    await p.pumpUntil(CONT_SHOWN, 10);
     o = await h.check('test-from-pause-off');
     h.expect(o.ls[SAVE('pacnpal')]?.snap === pausedSave?.snap && shown(o, 'contBtn'), 'TEST off: the title offers the paused game');
     // TEST on and off again within the 26 frames: the reset still comes, and the save still stays
@@ -1200,6 +1206,7 @@ export const MAPPY_SECTIONS = {
       h.expect(before?.level >= 1 && o.ls[key]?.snap === before?.snap, `${game}: TEST from a paused game keeps its save as it was (${JSON.stringify(before)}, then ${JSON.stringify(o.ls[key])})`);
       await h.touchButton('#testBtn');
       await h.untilBar('attract', 3000);
+      await p.pumpUntil(CONT_SHOWN, 10);
       await h.touchButton('#contBtn');
       await p.click('#pauseBtn');
       await p.pump(120);
@@ -1222,7 +1229,7 @@ export const MAPPY_SECTIONS = {
     // the rows every game has, the advanced ones and the app's. * marks what the game reads only at a reset.
     const board = 'PAC-MAN, MS. PAC-MAN, PAC-MAN PLUS: COINAGE *,LIVES *,BONUS LIFE *,DIFFICULTY *';
     const all = (mark) => `ALL GAMES: 2P ORIENTATION${mark},SAVE HIGH SCORE,HIGH SCORE,RESUME LEVEL`;
-    const app = 'APP: VOLUME,HAPTICS,PAD,SWIPE SENSITIVITY';
+    const app = 'APP: SKIP STARTUP TEST,VOLUME,HAPTICS,PAD,SWIPE SENSITIVITY';
     const want = {
       pacman: `PAC-MAN: SPEEDUP / ${board} / ${all(' *')} / ADVANCED SETTINGS: GHOST NAMES *,RACK TEST,TEST BUTTONS,SCREEN EFFECT,SCALING / ${app}`,
       mspac: `MS. PAC-MAN: SPEEDUP / ${board} / ${all(' *')} / ADVANCED SETTINGS: RACK TEST,TEST BUTTONS,SCREEN EFFECT,SCALING / ${app}`,
@@ -1656,14 +1663,14 @@ export const MAPPY_SECTIONS = {
     const settled = (what) => p.waitFor(`document.getElementById('dip').hidden ||
       !document.querySelector('#dip .backup-status').hidden`, 5000, what);
 
-    // the block: after RESTART TO APPLY, before the credits; its heading not one of the rows' blocks
+    // the block: after RESTART TO APPLY, before the GitHub link; its heading not one of the rows' blocks
     await h.openSettings();
     let o = await h.check('backup-block', { block: await block(), blocks: await h.blocks() }, { shot: true });
     let b = o.extra.block;
     h.expect(b?.heading === 'BACKUP' && b.buttons.map((x) => x.text).join() === 'EXPORT,IMPORT' &&
       b.buttons.every((x) => !x.disabled && x.h >= 44), `BACKUP: EXPORT and IMPORT, 44 px high or more (${JSON.stringify(b?.buttons)})`);
-    h.expect(b?.prev === 'restart' && b.next === 'build' && b.help === HELP && b.status === null,
-      `at the end of SETTINGS, with its help sentence and no status yet (${b?.prev}, ${b?.next})`);
+    h.expect(b?.prev === 'restart' && b.next === 'github' && b.help === HELP && b.status === null,
+      `before the GitHub link, with its help sentence and no status yet (${b?.prev}, ${b?.next})`);
     h.expect(b?.fits === true, 'it fits 320 px');
     h.expect(!/BACKUP/.test(o.extra.blocks), `the rows' blocks are as they were (${o.extra.blocks})`);
 

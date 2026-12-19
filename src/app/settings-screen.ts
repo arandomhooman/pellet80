@@ -140,7 +140,10 @@ function settingRow<K extends keyof Settings>(row: Row & { key: K }, kind: GameK
   const locked = inGame && lockedInGame(row.key);
   value.disabled = locked;
   line.classList.toggle('locked', locked);
-  const draw = () => { value.textContent = valueLabel(row.key, settings[row.key], settings); };
+  const draw = () => {
+    const shown = inGame && isLatched(row.key, kind) ? session.latched : settings;
+    value.textContent = shown ? valueLabel(row.key, shown[row.key], shown) : 'UNKNOWN';
+  };
   const groups = CHOICES[row.key] as readonly ChoiceGroup<Settings[K]>[] | undefined;
   const tap = groups ? listToggle(row.key, groups, value, help) : () => {
     setSetting(row.key, nextValue(row.key, settings[row.key]));
@@ -228,7 +231,10 @@ function highScoreResetRow(kind: GameKind) {
  *  at its last reset. Never over a paused game, whose rows with the * are locked and which a restart would end. */
 function restartOffered(): boolean {
   const m = session.machine;
-  return !!m && !inGame && !!session.latched && needsReset(session.latched, settings, m.kind, m.features.versions);
+  if (!m || inGame) return false;
+  // Unknown after CONT from an older save: a restart is the way to the chosen switches once the board is up. Known
+  // switches are compared in test mode too, where the board is not booted.
+  return session.latched ? needsReset(session.latched, settings, m.kind, m.features.versions) : m.booted;
 }
 
 /** The RESTART TO APPLY button under the note: shown while restartOffered, it closes the screen and powers the game
@@ -269,10 +275,16 @@ export function openSettings() {
   }
   const done = make('button', 'done', 'DONE');
   done.addEventListener('click', closeSettings);
+  const github = make('a', 'github', 'GITHUB');
+  github.href = 'https://github.com/arandomhooman/pellet80';
+  github.rel = 'noreferrer';
+  github.setAttribute('aria-label', 'Open Pellet80 on GitHub');
+  if (!window.AndroidApp) github.target = '_blank';
   if (noteShown(m)) settingsEl.append(make('p', 'note', noteText(m)));
   settingsEl.append(
     restartButton(),
     backupBlock(inGame, closeSettings),
+    github,
     make('p', 'build', 'made by @arandomhooman'),
     make('p', 'build', `BUILD ${__BUILD__.version} ${__BUILD__.hash} ${__BUILD__.date}`),
     done,

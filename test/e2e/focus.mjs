@@ -11,7 +11,7 @@ const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : null; };
 const romDir = opt('roms') ?? process.env.PELLET80_ROMS, dist = opt('b');
 if (!romDir || !dist) { console.error('usage: node test/e2e/focus.mjs --roms <dir> --b <development dist>'); process.exit(2); }
-const roms = { superpac: path.join(romDir, 'superpac.zip') };
+const roms = { superpac: path.resolve(romDir, 'superpac.zip') };
 const server = await serve(dist);
 const chrome = await launchChrome();
 let fails = 0;

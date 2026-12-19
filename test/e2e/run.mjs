@@ -50,7 +50,7 @@ mkdirSync(path.join(out, 'shots'), { recursive: true });
 // ---------------------------------------------------------------- ROM files, and partial sets made from them
 const romTmp = mkdtempSync(path.join(tmpdir(), 'pellet80-e2e-roms-'));
 function prepareRoms(needNew) {
-  const src = (n) => path.join(romDir, n);
+  const src = (n) => path.resolve(romDir, n);   // Chrome opens a file chooser's files by absolute path only
   for (const n of ['pacman.zip', 'mspacman.zip', 'pacplus.zip', 'Ms._Pac-Man.zip', ...(needNew ? NEW_ZIPS : [])]) {
     if (!existsSync(src(n))) throw new Error(`missing ${src(n)}`);
   }

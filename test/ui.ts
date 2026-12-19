@@ -4,7 +4,7 @@
 // Run via `npm test`.
 import {
   CHOICES, DEFAULT_SETTINGS, IN_GAME, LATCHED, LIVE, OPTIONS, ROWS, SECTIONS, NOTE, NOTE_IN_GAME, NOTE_VERSION,
-  highScoreText, isLatched, latch,
+  highScoreText, isLatched, latch, restoredSwitches, savedSwitches,
   lockedInGame, needsReset, pendingKeys, nextValue,
   noteShown, noteText, parseSettings, defaultPadForViewport, rowShown, screenBlocks, valueLabel, type Settings,
 } from '../src/settings.ts';
@@ -30,7 +30,7 @@ declare const process: { exit(c: number): void };
   check(order('all') === '2P ORIENTATION,SAVE HIGH SCORE,RESUME LEVEL', `rows for every game: ${order('all')}`);
   check(order('advanced') === 'GHOST NAMES,DEMO SOUNDS,RACK TEST,TEST BUTTONS,SCREEN EFFECT,SCALING',
     `advanced rows: ${order('advanced')}`);
-  check(order('app') === 'VOLUME,HAPTICS,PAD,SWIPE SENSITIVITY', `app rows: ${order('app')}`);
+  check(order('app') === 'SKIP STARTUP TEST,VOLUME,HAPTICS,PAD,SWIPE SENSITIVITY', `app rows: ${order('app')}`);
   check(SECTIONS.map((s) => (typeof s.heading === 'string' ? s.heading : s.heading.join('+'))).join('|') ===
     'running game|pacman+mspac+pacplus|ALL GAMES|ADVANCED SETTINGS|APP', 'blocks and their headings, in order');
   check(ROWS.filter((r) => ALL_GAMES.some((k) => isLatched(r.key, k))).map((r) => r.key).sort().join() ===
@@ -269,6 +269,17 @@ function rowFits(k: keyof Settings, value: string, w: number): boolean {
   );
   check(!('test' in parseSettings({ test: true })), 'unknown keys dropped');
   const sw = { ...DEFAULT_SETTINGS }, latched = latch(sw);
+  check(!parseSettings({}).skipBoot && parseSettings({ skipBoot: true }).skipBoot, 'startup test defaults on, can be skipped');
+  for (const kind of ALL_GAMES) {
+    const applied = { ...latched, lives: 5, spLives: 5, ppLives: 5, jrLives: 5 } as Settings;
+    const record = savedSwitches(kind, applied)!;
+    const restored = restoredSwitches(kind, JSON.parse(JSON.stringify(record)));
+    check(!('volume' in record) && !('skipBoot' in record), 'a save leaves live settings alone');
+    check(!!restored && !needsReset(restored, applied, kind) && needsReset(restored, sw, kind),
+      `${kind} remembers what the saved game actually applied`);
+    check(!restoredSwitches(kind, undefined) && !restoredSwitches(kind, {}) &&
+      !restoredSwitches(kind, { ...record, [Object.keys(record)[0]]: 'bad' }), 'unknown switches stay unknown');
+  }
   sw.volume = 25; sw.showTest = true; sw.rackTest = true; sw.resume = false;
   check(ALL_GAMES.every((k) => !needsReset(latched, sw, k) && pendingKeys(latched, sw, k).length === 0),
     'live settings never wait for a restart');
@@ -301,7 +312,7 @@ function rowFits(k: keyof Settings, value: string, w: number): boolean {
     b.rows.map((r) => r.label + (isLatched(r.key, m?.kind ?? null) ? ' *' : '')).join(',')).join(' / ');
   const board = 'PAC-MAN, MS. PAC-MAN, PAC-MAN PLUS: COINAGE *,LIVES *,BONUS LIFE *,DIFFICULTY *';
   const allGames = (mark: string) => `ALL GAMES: 2P ORIENTATION${mark},SAVE HIGH SCORE,RESUME LEVEL`;
-  const app = 'APP: VOLUME,HAPTICS,PAD,SWIPE SENSITIVITY';
+  const app = 'APP: SKIP STARTUP TEST,VOLUME,HAPTICS,PAD,SWIPE SENSITIVITY';
   const want: Record<string, string> = {
     jrpacman: `JR. PAC-MAN: COINAGE *,LIVES *,BONUS LIFE *,DIFFICULTY * / ${allGames(' *')} / ` +
       `ADVANCED SETTINGS: RACK TEST,TEST BUTTONS,SCREEN EFFECT,SCALING / ${app}`,
@@ -398,7 +409,7 @@ const test = S({ svc: true, testSession: true, serviceSwitch: true });
   check(!barButtons(play).set && !barButtons(boot).set && barButtons(paused).set,
     'SET from the start screens, test mode and a paused game; never in play or the self-test');
   // SETTINGS over a paused game: only the app's own options change; every switch a board reads stays locked
-  check([...IN_GAME].sort().join() === 'crt,haptics,pad,scaling,swipe,volume', `open in a game: ${IN_GAME.join()}`);
+  check([...IN_GAME].sort().join() === 'crt,haptics,pad,scaling,skipBoot,swipe,volume', `open in a game: ${IN_GAME.join()}`);
   check(ROWS.filter((r) => !lockedInGame(r.key)).every((r) => !r.games && !LATCHED.includes(r.key)),
     'no row a machine reads, and no latched switch, is open in a game');
   check(['saveHigh', 'resume', 'showTest', 'rackTest', 'speedupPac', 'cocktail', 'spVersion', 'coinage', 'ppRank']

@@ -23,7 +23,7 @@ Controls and display
 
 Saves and scores
 
-• Continue a saved game from the frame you left. Each Super Pac-Man version has its own save.
+• Continue a saved game directly from the picker or press C on the title screen. Each Super Pac-Man version has its own save.
 • Track your personal best even below the cabinet’s starting score. Super Pac-Man and Pac & Pal also remember initials for the top five scores.
 • Export settings, scores and initials to a JSON file. Import keeps higher local scores. ROMs and games in progress stay on the device.
 

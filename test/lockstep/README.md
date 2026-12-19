@@ -4,6 +4,10 @@ Run the commands from the repository root after `npm ci`. Keep ROMs and MAME rec
 The machine checks exercise the app’s emulators with your arcade programs. The lockstep checks also need
 per-frame reference dumps from MAME 0.289.
 
+Run `node test/lockstep/session.mjs ../roms` with all seven ZIPs to check the app's save and continue flow,
+including both Super Pac-Man versions. This runs the real board and cabinet code with in-memory storage.
+It checks the restored frame, cabinet switches after game over, the last life and Pac & Pal's second turn.
+
 | Game | Without reference dumps | With MAME recordings |
 | --- | --- | --- |
 | Pac-Man, Ms. Pac-Man, Pac-Man Plus | [test/machine.ts](../machine.ts) checks the machine interface with synthetic data. | [pac.ts](#the-pac-man-board) compares the Z80 board frame by frame. |

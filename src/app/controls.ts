@@ -55,11 +55,17 @@ export function wireTapGuard() {
 
 /** The cabinet's switches (COIN, 1P, 2P, TEST, rack test) act on pointerdown: a synthetic or multi-finger touch
  *  never produces a click, and the hidden-picture sequence needs TEST flipped while both starts are held. */
-function onPress(button: HTMLElement, action: () => void) {
+function onPress(button: HTMLButtonElement, action: () => void, release?: () => void) {
   button.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (overlayOpen() || button.hidden || button.disabled || (e.pointerType === 'mouse' && e.button !== 0)) return;
     e.preventDefault();
     action();
+  });
+  // Keyboard and accessibility activation send a click without the pointer press.
+  button.addEventListener('click', (e) => {
+    if (e.detail !== 0 || overlayOpen() || button.hidden || button.disabled) return;
+    action();
+    release?.();
   });
 }
 
@@ -73,7 +79,7 @@ export function wireBarButtons() {
 
   for (const k of ['coin', 'start1', 'start2'] as const) {
     const button = SWITCH_BUTTON[k];
-    onPress(button, () => pressSwitch(k));
+    onPress(button, () => pressSwitch(k), () => releaseSwitch(k));
     for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) {
       button.addEventListener(ev, () => releaseSwitch(k));
     }
@@ -114,6 +120,10 @@ export function wireKeyboard() {
       return;
     }
     const k = KEY_SWITCH[e.key];
+    if ((e.key === 'c' || e.key === 'C') && !e.repeat && !overlayOpen() && !contBtn.hidden) {
+      gesture();
+      continueGame();
+    }
     if (k && !e.repeat && !overlayOpen() && !SWITCH_BUTTON[k].hidden) pressSwitch(k);
   });
   addEventListener('keyup', (e) => {

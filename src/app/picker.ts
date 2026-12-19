@@ -8,7 +8,7 @@ import { createMachine } from '../games.ts';
 import { ALL_GAMES, GAME_NAMES, type GameKind } from '../machine.ts';
 import { highScoreText, saveSettings } from '../settings.ts';
 import { forgetShownStatus, showToast, soundFailed, syncUi } from './bar.ts';
-import { powerOn } from './cabinet.ts';
+import { powerOn, type BootAction } from './cabinet.ts';
 import { ensureLoop, restartClock } from './clock.ts';
 import { byoHelpBtn, byoHelpEl, manageBtn, pickerEl, romInput } from './dom.ts';
 import { applyButtonFeature, resize, updateGestureExclusion } from './layout.ts';
@@ -28,6 +28,7 @@ export const gameClass = (kind: GameKind): string => GAME_CLASS[kind];
 const parseGameKind = (raw: string | null | undefined): GameKind => ALL_GAMES.find((k) => k === raw) ?? 'pacman';
 
 const gameButtons = () => pickerEl.querySelectorAll<HTMLButtonElement>('button[data-game]');
+const resumeButton = (b: HTMLButtonElement) => b.parentElement!.querySelector<HTMLButtonElement>('.pick-resume')!;
 
 /** The `?` next to IMPORT: which ROM zips the games need. */
 export function setByoHelp(open: boolean) {
@@ -65,7 +66,7 @@ export function syncPickerUi() {
   for (const b of gameButtons()) {
     const kind = parseGameKind(b.dataset.game);
     const other = b.id === 'pickSuperOther';
-    if (other) b.hidden = !split;
+    if (other) b.parentElement!.hidden = b.hidden = !split;
     const version = kind === 'superpac' && split
       ? (other ? settings.spVersion === 'namco' ? 'midway' : 'namco' : settings.spVersion) : undefined;
     if (version) b.dataset.version = version;
@@ -79,12 +80,18 @@ export function syncPickerUi() {
     b.classList.toggle('last', !other && ready && kind === lastGame);
     b.classList.toggle('empty', !ready);
     if (tag) {
-      tag.className = 'pick-tag' + (level ? ' saved' : ready ? ' ok' : partial ? ' part' : '');
+      tag.className = 'pick-tag' + (ready ? ' ok' : partial ? ' part' : '');
       const label = version?.toUpperCase() ?? 'READY';
-      tag.textContent = level ? `${label} · LVL ${level} SAVED`
-        : ready ? label
+      tag.textContent = ready ? label
         : partial ? partialBadge(kind)
         : 'TAP TO IMPORT .ZIP';
+    }
+    const resume = resumeButton(b);
+    resume.hidden = !level;
+    b.classList.toggle('has-save', !!level);
+    if (level) {
+      resume.textContent = `CONT · LVL ${level} SAVED`;
+      resume.setAttribute('aria-label', `Continue ${gameLabel(kind)}${version ? ' ' + version : ''}, level ${level}`);
     }
     const high = b.querySelector<HTMLElement>('.pick-high');
     const best = ready && settings.saveHigh ? personalBest(kind) : 0;
@@ -111,10 +118,9 @@ export function showPicker() {
 
 /** Power on a new board for game `kind`, the last one switched off (its high score stored first), from a clean
  *  session: the TEST switch off and its session over, nothing paused or held, no hidden run or confirm under way. A
- *  new board, not the old one reset, so that it runs the program VERSION picks now. `selfTest`: show the program's
- *  power-on self-test, which a tap skips (a game picked); else run it hidden to the title screen (RESTART TO APPLY).
- *  A saved game then waits on CONT. */
-function powerOnGame(kind: GameKind, selfTest: boolean, alreadySaved = false) {
+ *  new board, not the old one reset, so that it runs the program VERSION picks now. A direct CONT always boots
+ *  offscreen so that both boards have their factory scores before the saved frame is restored. */
+function powerOnGame(kind: GameKind, mode: BootAction, alreadySaved = false) {
   sound.resume();
   void sound.unlock();
   if (!alreadySaved) saveHigh();
@@ -139,7 +145,7 @@ function powerOnGame(kind: GameKind, selfTest: boolean, alreadySaved = false) {
   sound.openStream(wsgWorkletUrl, soundFailed);
   sound.flushStream();
   session.streamReset = false;
-  powerOn(m, selfTest);
+  powerOn(m, mode === 'pick' && !settings.skipBoot, mode);
 
   forgetShownStatus();
   restartClock();
@@ -151,33 +157,33 @@ function powerOnGame(kind: GameKind, selfTest: boolean, alreadySaved = false) {
 
 /** Power on the picked game's board, at its title screen (a saved game waits on CONT). A game whose ROMs are not
  *  all imported yet opens the file chooser instead. */
-function choose(kind: GameKind) {
+function choose(b: HTMLButtonElement, resume: boolean) {
+  const kind = parseGameKind(b.dataset.game);
   if (!isGameReady(kind, chipPool)) {
     romInput.click();
     return;
   }
+  const version = b.dataset.version;
+  if (version === 'namco' || version === 'midway') {
+    settings.spVersion = version;
+    saveSettings(settings);
+  }
   store.set('game', kind);
   pickerEl.hidden = true;
-  powerOnGame(kind, true);
+  powerOnGame(kind, resume ? 'continue' : 'pick');
 }
 
 /** RESTART TO APPLY on the SETTINGS screen: the running game's board powered on again with the switches as they
  *  stand, straight to its title screen. */
 export function restartGame(alreadySaved = false) {
   const m = session.machine;
-  if (m) powerOnGame(m.kind, false, alreadySaved);
+  if (m) powerOnGame(m.kind, 'restart', alreadySaved);
 }
 
 export function wirePicker() {
   byoHelpBtn.addEventListener('click', () => setByoHelp(Boolean(byoHelpEl.hidden)));
   for (const b of gameButtons()) {
-    b.addEventListener('click', () => {
-      const version = b.dataset.version;
-      if (version === 'namco' || version === 'midway') {
-        settings.spVersion = version;
-        saveSettings(settings);
-      }
-      choose(parseGameKind(b.dataset.game));
-    });
+    b.addEventListener('click', () => choose(b, false));
+    resumeButton(b).addEventListener('click', () => choose(b, true));
   }
 }

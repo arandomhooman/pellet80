@@ -45,7 +45,13 @@ function download(text: string, name: string) {
 function exportBackup() {
   if (!current) return;
   const now = new Date();
-  const text = backupText(backupContents(), __BUILD__.version, now);
+  let text: string;
+  try {
+    text = backupText(backupContents(), __BUILD__.version, now);
+  } catch {
+    current.say('Could not read all records. No backup was created. Try again.', true);
+    return;
+  }
   const name = backupFileName(now);
   const bridge = window.AndroidApp as { saveBackup?: SaveBackup } | undefined;
   if (typeof bridge?.saveBackup === 'function') {

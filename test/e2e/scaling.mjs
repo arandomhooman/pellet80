@@ -32,7 +32,7 @@ if (!romDir || !dist) {
 }
 const out = path.resolve(opt('out') || mkdtempSync(path.join(tmpdir(), 'pellet80-scaling-')));
 mkdirSync(out, { recursive: true });
-const roms = { pacman: path.join(romDir, 'pacman.zip'), superpac: path.join(romDir, 'superpac.zip') };
+const roms = { pacman: path.resolve(romDir, 'pacman.zip'), superpac: path.resolve(romDir, 'superpac.zip') };
 
 /** CSS size and real device scale factor. The odd ones are an odd number of device pixels across (411 x 2.625 is
  *  1078.875, a 1079 px window), so the centred picture's corner falls on half a device pixel until it is moved.

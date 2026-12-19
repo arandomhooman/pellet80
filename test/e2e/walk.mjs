@@ -473,11 +473,11 @@ export const SECTIONS = {
     // reload, pick, skip, CONT
     await p.reload();
     o = await h.check('reload-picker');
-    h.expect(o.dom.picker.picks.pacman.tag === 'READY · LVL 1 SAVED', `picker shows the saved level: ${o.dom.picker.picks.pacman.tag}`);
+    h.expect(o.dom.picker.picks.pacman.resume === 'CONT · LVL 1 SAVED', 'picker offers CONT for the saved level');
     await h.pickAndSkip('pacman');
     o = await h.check('reload-title');
     h.expect(shown(o, 'contBtn'), 'CONT offered after a reload');
-    await h.touchButton('#contBtn');
+    await h.keyPress('c');
     o = await h.check('cont-after-reload', { exact: await p.eval(`window.machine ? JSON.stringify(window.machine.snapshot()) === JSON.stringify(JSON.parse(localStorage.getItem('${saveKey}')).snap) : null`) }, { shot: true });
     if (o.machine) h.expect(o.extra.exact === true, 'CONT after a reload restores the exact saved machine');
     h.expect(barOf(o) === 'paused', 'CONT after reload: paused');
@@ -676,6 +676,9 @@ export const SECTIONS = {
     o = await h.check('menu-picker', { focus: await focus() });
     h.expect(o.dom.picker && o.extra.focus.id === 'pickPac' && o.extra.focus.shown,
       `pad B opens the picker with the focus on the game played last (${JSON.stringify(o.extra.focus)})`);
+    await h.padPress(PAD.DOWN);
+    o = await h.check('menu-picker-resume', { focus: await focus() });
+    h.expect(/^CONT · LVL \d+ SAVED$/.test(o.extra.focus.text), `pad down moves to the saved game's CONT (${o.extra.focus.text})`);
     await h.padPress(PAD.DOWN);
     o = await h.check('menu-picker-down', { focus: await focus() });
     h.expect(o.extra.focus.id === 'pickMs', `pad down moves to the next card (${o.extra.focus.id})`);

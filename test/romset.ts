@@ -136,6 +136,22 @@ eq(crc32(new TextEncoder().encode('123456789')), 0xcbf43926, 'CRC32 IEEE standar
   eq(crc32(out[0].data), crc32(a), 'STORED entry intact');
   eq(crc32(out[1].data), crc32(b), 'DEFLATE entry intact');
 
+  const problem = async (data: Uint8Array) =>
+    (await importRomBuffers({}, [{ name: 'game.zip', data }])).errors.join(' ');
+  for (const signature of [[0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c], [0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 1, 0]]) {
+    check((await problem(new Uint8Array(signature))).includes('extract'), 'renamed 7z/RAR gives conversion advice');
+  }
+  check((await problem(await makeZip([{ name: 'set/GAME.ZIP', data: z }]))).includes('nested'),
+    'the directory names a nested ZIP even when its length is not a chip size');
+  for (const method of [9, 14, 93]) {
+    const unsupported = await makeZip([{ name: 'chip', data: b }]);
+    const view = new DataView(unsupported.buffer);
+    const directory = view.getUint32(unsupported.length - 6, true);
+    view.setUint16(8, method, true);
+    view.setUint16(directory + 10, method, true);
+    check((await problem(unsupported)).includes('unsupported compression'), `ZIP method ${method} gets repack advice`);
+  }
+
   // Corrupt DEFLATE sibling must not reject the whole archive
   const mixed = await makeZip([
     { name: 'corrupt.bin', data: new Uint8Array(2048).fill(0x55), compress: true },
@@ -407,6 +423,8 @@ eq(crc32(new TextEncoder().encode('123456789')), 0xcbf43926, 'CRC32 IEEE standar
   eq(after([], ids(NAMCO, MIDWAY_OWN, PAL)).text,
     'LOADED SUPER PAC-MAN (BOTH VERSIONS) AND PAC & PAL! TAP TO PLAY · PICK THE VERSION IN SETTINGS', 'all three new zips at once');
   eqLine(after([...NAMCO, ...MIDWAY_OWN], MIDWAY_OWN), { text: 'ROMS ALREADY LOADED', tone: 'ok' }, 'nothing new');
+  eqLine(after(NAMCO, NAMCO, { saveError: 'quota' }),
+    { text: 'ROMS IN MEMORY ONLY · COULD NOT SAVE TO DEVICE (quota)', tone: 'warn' }, 'retry still failed');
   eqLine(after([...NAMCO], MIDWAY_OWN, { saveError: 'quota' }),
     { text: 'LOADED SUPER PAC-MAN (MIDWAY)! PICK THE VERSION IN SETTINGS · COULD NOT SAVE TO DEVICE (quota)', tone: 'warn' },
     'a version that could not be saved');

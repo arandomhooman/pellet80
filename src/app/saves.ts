@@ -7,7 +7,7 @@ import { mergeBackup, readBackup, BACKUP_TEXT, type BackupContents } from '../ba
 import { expectedRomCrc, isSnapshotOf } from '../games.ts';
 import { ALL_GAMES, type GameKind, type Machine } from '../machine.ts';
 import { SUPERPAC_PROGRAM_CRC } from '../mappy/romset.ts';
-import { applyStoredSettings } from '../settings.ts';
+import { applyStoredSettings, savedSwitches } from '../settings.ts';
 import { chipPool, session, settings } from './state.ts';
 import { store, writeBatch, type ScoreStore } from './storage.ts';
 
@@ -112,6 +112,7 @@ interface SavedGame {
   level: number;
   /** The machine's snapshot: its own data, which it checks when CONT restores it. */
   snap: unknown;
+  switches?: ReturnType<typeof savedSwitches>;
   /** Set by RESET HIGH SCORE: the high score in the snapshot no longer counts. */
   noHigh?: true;
 }
@@ -166,22 +167,26 @@ export function savedLevelFor(kind: GameKind, version?: 'namco' | 'midway'): num
   }
 }
 
-/** Save the game being played. Only in play proper: the start tune may have no level yet. Not from TEST on until the
+/** True only if storage has this exact frame. A first start tune may have no level yet, but Pac & Pal can save
+ *  the handoff to the next player. Not from TEST on until the
  *  board's next boot (session.testSession): even a frame of TEST makes the program reset, Pac & Pal's up to 26
  *  frames later, and until then it still reports the game in play; a snapshot from then would continue into the
  *  self-test. This covers the autosave, pause, QUIT, Back and the page closing alike. */
-export function saveGame() {
+export function saveGame(): boolean {
   const m = session.machine;
   if (m && settings.saveHigh && pendingBest.has(m.kind)) {
     if (writeBatch(db => stageBest(m.kind, db)) === 'saved') pendingBest.delete(m.kind);
   }
-  if (!m || !m.playing || !settings.resume || session.testSession) return;
-  const save: SavedGame = { v: 1, rom: m.romCrc, level: m.level, snap: m.snapshot() };
+  if (!m || !(m.playing || m.startingTurn) || !settings.resume || session.testSession) return false;
+  const save: SavedGame = {
+    v: 1, rom: m.romCrc, level: m.level, snap: m.snapshot(), switches: savedSwitches(m.kind, session.latched),
+  };
   const key = saveKey(m.kind, m.romCrc), json = JSON.stringify(save);
   store.set(key, json);
   // a write that storage refuses (full) is dropped without a word and leaves what was there: the save CONT would
   // use is then whatever is stored (an earlier save of this game, or none), which QUIT must not call this one
   cache = store.get(key) === json ? save : undefined;
+  return cache !== undefined;
 }
 
 /** RESET HIGH SCORE: the saved games' snapshots still hold the old high score. Mark each of the game's saves (both
@@ -215,14 +220,10 @@ export function forgetSavedGame() {
 /** src/settings.ts stores the settings under 'pellet80.settings': storage.ts's prefix and this key. */
 const SETTINGS_KEY = 'settings';
 
-/** The settings as src/settings.ts stored them, or null when none are stored or they are unreadable. */
-function storedSettings(): Record<string, unknown> | null {
-  try {
-    const v: unknown = JSON.parse(store.get(SETTINGS_KEY) ?? 'null');
-    return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null;
-  } catch {
-    return null;
-  }
+/** Read the saved PAD preference for export. Only a missing setting may use the default. */
+function storedSettings(db: ScoreStore): Record<string, unknown> | null {
+  const v: unknown = JSON.parse(db.get(SETTINGS_KEY) ?? 'null');
+  return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null;
 }
 
 /** The stored top scores (0: none) and BEST-5 tables of every game. */
@@ -241,16 +242,27 @@ function storedScores(db: ScoreStore = store) {
  *  and the settings as they stand. PAD's padExplicit flag goes as stored, so that IMPORT reads PAD as a launch would
  *  have: with no settings stored yet, PAD is still the screen size's default. */
 export function backupContents(): BackupContents {
-  saveHigh();
-  const raw = storedSettings();
+  // A missing key is fine. A failed read or score flush must stop export before we offer a partial file.
+  let contents: BackupContents | undefined;
+  const result = writeBatch(db => {
+    stageHigh(db);
+    contents = collectBackup(db);
+  });
+  if (result !== 'saved' || !contents) throw new Error('Could not read or save all records');
+  if (session.machine && settings.saveHigh) pendingBest.delete(session.machine.kind);
+  return contents;
+}
+
+function collectBackup(db: ScoreStore): BackupContents {
+  const raw = storedSettings(db);
   const pad = raw === null ? { padExplicit: false }
     : typeof raw.padExplicit === 'boolean' ? { padExplicit: raw.padExplicit } : {};
   const personalBests: Partial<Record<GameKind, number>> = {};
   for (const kind of ALL_GAMES) {
-    const best = personalBest(kind);
+    const best = personalBest(kind, db);
     if (best) personalBests[kind] = best;
   }
-  return { ...storedScores(), personalBests, settings: { ...settings, ...pad } };
+  return { ...storedScores(db), personalBests, settings: { ...settings, ...pad } };
 }
 
 export type BackupImport = { ok: true; keptHigher: boolean } | { ok: false; message: string };

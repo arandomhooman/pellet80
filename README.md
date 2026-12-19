@@ -30,7 +30,7 @@ Download the signed APK from [GitHub Releases](https://github.com/arandomhooman/
 ## First game
 
 1. Tap **IMPORT ROM (.ZIP)** and select one or more arcade ZIPs.
-2. Pick a game marked **READY**. Tap the picture to skip the startup test.
+2. Pick a game marked **READY**. Tap the picture to skip the startup test, or turn on **SET → SKIP STARTUP TEST** for future launches.
 3. At the default settings, tap **COIN** once per player, then **1P** or **2P**. Two players take turns on the same device.
 4. Swipe or slide a thumb across the D-pad to steer.
 
@@ -38,7 +38,7 @@ To switch games, tap **PAUSE**, press **QUIT** twice, then tap **GAME** on the t
 
 ## ROMs
 
-Use MAME or FBNeo **arcade** sets. Pellet80 checks each chip by size and CRC32 and stores it locally in IndexedDB. If your arcade set came in a `.7z` archive, extract the chip files and put them in a ZIP. Renaming the archive won’t convert it. Console ROMs are incompatible.
+Use MAME or FBNeo **arcade** sets. Pellet80 checks each chip by size and CRC32 and stores it locally in IndexedDB. If your arcade set came in a `.7z` or `.rar` archive, extract the chip files and put them in a ZIP using Deflate or Store. Renaming the archive won’t convert it. If a ZIP contains game ZIPs, import the individual game ZIPs. Console ROMs are incompatible.
 
 | Game | Arcade ZIP | Which set to use |
 | --- | --- | --- |
@@ -58,6 +58,7 @@ If a game shows **INCOMPLETE** or **NEED**, open **ROMS** to see which chips are
 | Steer | Swipe or slide on the D-pad | D-pad or left stick | Arrows or WASD |
 | Insert a coin | COIN | Select or X | 5 |
 | Start one or two players | 1P or 2P | Start or Y | 1 or 2 |
+| Continue a save from the title screen | CONT | A | C |
 | Super Pac-Man speed / Pac & Pal fire | SPEED or FIRE | A | X |
 | Pause or resume | PAUSE or RESUME | Start | P |
 | Choose a menu item | Tap it | D-pad or stick, then A | Arrows, then Enter |
@@ -73,7 +74,9 @@ Losing focus or disconnecting the active controller pauses play. Release held co
 
 ### Continue a game
 
-Pellet80 saves during play and when you pause. Select the game marked **LVL … SAVED**, wait for startup to finish, then press **CONT**. The game returns paused at the saved frame. Press **RESUME** when ready. Confirming a new game or reaching game over clears the previous save.
+Tap **CONT · LVL … SAVED** on the picker to go straight to your saved frame, paused. Press **RESUME** when ready. Tapping the game name still opens the title screen, where **CONT** also works. Confirming a new game or reaching game over clears the previous save.
+
+Pellet80 saves during play and when you pause. If **QUIT** warns that the latest save failed, keep playing or retry before leaving. A continued game keeps its original cabinet settings. When it ends, the next game uses your selected settings. If you still have credits, use **SET → RESTART TO APPLY** to switch immediately and clear those credits.
 
 Super Pac-Man keeps separate Namco and Midway saves. With both versions installed and at least one save, the picker shows both versions. They share high scores, personal bests and initials.
 
@@ -93,6 +96,8 @@ Turning **SAVE HIGH SCORE** off leaves stored records intact. To clear them, go 
 Import replaces settings and restarts the board. It keeps the higher personal best and high score for each game. A BEST-5 table transfers as a whole only if every rank matches or beats the corresponding local score. Ties take the imported initials.
 
 **Backups exclude ROMs and games in progress.** Keep your original ZIPs. Clearing app data or uninstalling removes the local saves.
+
+If storage is unavailable, retry the export or select the same ROM ZIP again once storage works. **SET → GITHUB** opens the project page in an external app.
 
 ## Reference
 

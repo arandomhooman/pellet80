@@ -88,12 +88,16 @@ check(stored(NAMCO)?.level === 6, 'saved again after it');
 // a save that storage refuses (full) is not the saved game: CONT continues what is stored, the earlier save or none
 refused = NAMCO;
 session.machine = board('namco', 8);
-saves.saveGame();
+check(!saves.saveGame(), 'QUIT cannot claim the new frame was saved when an earlier save survives');
 check(saves.savedGame()?.level === 6, 'refused save: the earlier save is still the one CONT continues');
 ls.clear();
 saves.saveGame();
 check(saves.savedGame() === null, 'refused save with nothing stored: no saved game (QUIT says the game will be lost)');
 refused = null;
+session.latched = { ...settings, spLives: 5 };
+check(saves.saveGame() && saves.savedGame()?.switches?.spLives === 5, 'successful save records applied switches');
+session.latched = null;
+check(saves.saveGame() && !saves.savedGame()?.switches, 're-saving a legacy game does not invent switches');
 
 // SAVE HIGH SCORE keeps what somebody scored, not the score the program starts with (Super Pac-Man's follows its
 // switches): stored, a 40,000 from LIVES 5 would stay on the row after the switches go back

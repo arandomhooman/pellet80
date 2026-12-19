@@ -273,9 +273,11 @@
       if (b.id === 'pickSuperOther' && b.hidden) continue;
       const key = b.id === 'pickSuperOther' ? 'superpacOther' : b.dataset.game;
       const tag = b.querySelector('.pick-tag');
+      const resume = b.parentElement.querySelector('.pick-resume');
       // the kept high score's line, only while it shows (builds without it record the same as before)
       const high = b.querySelector('.pick-high');
       picks[key] = { hidden: b.hidden, cls: b.className, tag: tag && !tag.hidden ? tag.textContent : null, tagCls: tag ? tag.className : null,
+        ...(resume && !resume.hidden ? { resume: resume.textContent } : {}),
         ...(high && !high.hidden ? { high: high.textContent } : {}) };
     }
     const dpad = $('.dpad');

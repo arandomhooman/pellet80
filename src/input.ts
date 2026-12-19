@@ -270,6 +270,7 @@ export function setupInput(
     }
     if (e.key in keys) { onDir(keys[e.key]); e.preventDefault(); }
     else if (e.key === 'Enter' || e.key === ' ') {
+      if (e.repeat) { e.preventDefault(); return; }
       if ((e.target as Element | null)?.closest('button, a, input')) return;
       onTap(true);
     }

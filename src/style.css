@@ -236,6 +236,10 @@ body.land.nopad.hasfire #pad { display: grid; }
 #dip .backup-status.err { color: #ff6b6b; }
 #dip .backup-status[hidden] { display: none; }
 #dip .backup-help { font-size: min(9px, 2.3vw); line-height: 1.8; color: #47b8ff; margin: 0; }
+#dip .github {
+  display: flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 16px;
+  color: #47b8ff; border: 2px solid currentColor; border-radius: 6px; text-decoration: none;
+}
 #roms .rom-card { border: 2px solid #2121ff; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
 #roms .rom-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 #roms .rom-title { font-size: min(11px, 2.8vw); }
@@ -287,21 +291,30 @@ body.land.nopad.hasfire #pad { display: grid; }
 #pickHead { text-align: center; margin-bottom: 4px; flex-shrink: 0; }
 #pickHead .pick-title { font-size: min(17px, 4.8vw); color: #ffff00; letter-spacing: 1px; margin-bottom: 8px; }
 #pickHead .pick-sub { font-size: min(9px, 2.3vw); color: #47b8ff; }
-#picker .pick-inner > button {
-  font: inherit; font-size: min(16px, 4.6vw); color: #ffff00; background: #000; width: min(320px, 100%);
+#picker .pick-game { width: min(320px, 100%); flex-shrink: 0; }
+#picker .pick-game > [data-game] {
+  font: inherit; font-size: min(16px, 4.6vw); color: #ffff00; background: #000; width: 100%;
   min-height: 72px; border: 3px solid #2121ff; border-radius: 10px; padding: 12px 14px; flex-shrink: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
 }
 #picker #pickMs { color: #ffb8de; }
 #picker #pickPlus { color: #39ff14; }
 #picker #pickSuper, #picker #pickSuperOther { color: #00ffff; }
-#picker .pick-inner > button[hidden] { display: none; }
+#picker .pick-game[hidden], #picker .pick-game button[hidden] { display: none; }
+#picker .pick-game > .has-save { border-bottom: 0; border-radius: 10px 10px 0 0; }
+#picker .pick-resume {
+  font: inherit; font-size: min(10px, 2.5vw); color: #ffff00; background: #11112e;
+  width: 100%; min-height: 44px; padding: 6px; border: 3px solid #2121ff;
+  border-top: 1px solid #414184; border-radius: 0 0 10px 10px;
+}
+#picker .last + .pick-resume { border-color: #ffff00; border-top-color: #414184; }
+#picker .pick-resume:active { color: #000; background: #ffff00; }
 #picker #pickJr, #byoHelp .hl-jr { color: #ff9955; }
 #picker #pickPal { color: #c8a2ff; }
 /* Short screens use tighter buttons. Landscape phones put them side by side. */
 @media (max-height: 900px) {
   #picker .pick-inner { gap: 14px; }
-  #picker .pick-inner > button { min-height: 58px; padding: 8px 14px; gap: 6px; }
+  #picker .pick-game > [data-game] { min-height: 58px; padding: 8px 14px; gap: 6px; }
 }
 @media (max-height: 520px) and (min-aspect-ratio: 1/1) {
   #picker .pick-inner {
@@ -309,14 +322,14 @@ body.land.nopad.hasfire #pad { display: grid; }
   }
   #pickHead, #byoTools { flex-basis: 100%; }
   #byoTools { max-width: 520px; }
-  #picker .pick-inner > button { width: calc((100% - 20px) / 3); min-height: 54px; }
+  #picker .pick-game { width: calc((100% - 20px) / 3); }
+  #picker .pick-game > [data-game] { min-height: 54px; }
 }
-#picker .pick-inner > button.last { border-color: #ffff00; box-shadow: 0 0 10px #ffff00; }
-#picker .pick-inner > button.empty { border-style: dashed; opacity: .72; }
+#picker .pick-game > button.last { border-color: #ffff00; box-shadow: 0 0 10px #ffff00; }
+#picker .pick-game > button.empty { border-style: dashed; opacity: .72; }
 #picker .pick-tag { font-size: min(8.5px, 2.2vw); letter-spacing: 0.4px; color: #47b8ff; }
 #picker .pick-tag.ok { color: #00ff00; }
 #picker .pick-tag.part { color: #ffb851; }
-#picker .pick-tag.saved { color: #ffff00; }
 /* the high score kept for the game (SAVE HIGH SCORE), on a line of its own under the tag */
 #picker .pick-high { font-size: min(8.5px, 2.2vw); letter-spacing: 0.4px; color: #dedeff; white-space: pre-line; line-height: 1.5; }
 #picker .pick-high[hidden] { display: none; }

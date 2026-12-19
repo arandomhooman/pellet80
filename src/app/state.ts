@@ -64,8 +64,7 @@ export interface Session {
   dirty: boolean;
   /** The switches the board's program took in at its last reset (src/settings.ts: latch), which the SETTINGS screen
    *  compares with the switches as they stand to offer RESTART TO APPLY. Null from a power-on until the board's first
-   *  boot. CONT does not change it: the game it puts back runs on whatever switches it was started with, which the
-   *  app does not know. Written by cabinet.ts (each boot) and picker.ts (power-on). */
+   *  boot and after CONT from an older save with unknown switches. */
   latched: Settings | null;
   /** The switches as they stood when a reset began (a power-on, or TEST turned off, after which the program resets),
    *  for the boot it leads to; null when no such reset is under way. The program reads them during its start-up, so

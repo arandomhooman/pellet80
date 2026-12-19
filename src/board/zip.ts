@@ -12,6 +12,8 @@ export interface UnzipResult {
   entries: ZipEntry[];
   encryptedCount: number;
   corruptCount: number;
+  unsupportedCount: number;
+  nestedCount: number;
 }
 
 const MAX_ENTRIES = 4096;               // merged MAME parent sets (e.g. puckman.zip) can exceed 512 entries
@@ -117,6 +119,7 @@ export async function unzipDetailed(
   const dec = new TextDecoder('utf-8');
   const entries: ZipEntry[] = [];
   let encryptedCount = 0, corruptCount = 0, totalExtracted = 0;
+  let unsupportedCount = 0, nestedCount = 0;
   let p = cdOff;
   for (let i = 0; i < count; i++) {
     if (p + 46 > len || view.getUint32(p, true) !== 0x02014b50) throw new Error('Damaged ZIP entry');
@@ -131,7 +134,11 @@ export async function unzipDetailed(
     const name = dec.decode(bytes.subarray(p + 46, p + 46 + nameLen));
     p += 46 + nameLen + extraLen + commentLen;
 
-    if (name.endsWith('/') || uncompSize === 0 || uncompSize > MAX_ENTRY_BYTES) continue;
+    if (name.endsWith('/') || uncompSize === 0) continue;
+    // Nested archives usually do not have chip-sized lengths. Detect them before filtering.
+    if (/\.(zip|rar|7z)$/i.test(name)) nestedCount++;
+    if (method !== 0 && method !== 8) { unsupportedCount++; continue; }
+    if (uncompSize > MAX_ENTRY_BYTES) continue;
     if (allowedSizes && !allowedSizes.has(uncompSize)) continue;
     if (flags & 1) { encryptedCount++; continue; }
     if (localOff + 30 > len || view.getUint32(localOff, true) !== 0x04034b50) { corruptCount++; continue; }
@@ -146,7 +153,7 @@ export async function unzipDetailed(
     if (method === 0) {
       if (compSize !== uncompSize) { corruptCount++; continue; }
       data = raw.slice();
-    } else if (method === 8) {
+    } else {
       // deflate cannot make an entry much larger than it was (an eighth at worst, with fixed codes): one whose
       // compressed size is well over its stated size states a false size
       if (compSize > uncompSize + (uncompSize >> 3) + 1024) { corruptCount++; continue; }
@@ -157,13 +164,11 @@ export async function unzipDetailed(
         corruptCount++;
         continue;
       }
-    } else {
-      continue;
     }
     totalExtracted += data.byteLength;
     entries.push({ name, data, crc: crc32(data) });
   }
-  return { entries, encryptedCount, corruptCount };
+  return { entries, encryptedCount, corruptCount, unsupportedCount, nestedCount };
 }
 
 /** Extract all file entries from a ZIP buffer. */

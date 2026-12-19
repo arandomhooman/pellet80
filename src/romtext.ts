@@ -51,8 +51,10 @@ export function importStatus(r: ImportResult): { text: string; tone: Tone } {
   if (loaded) return { text: `${loaded}${issueNote}${saveWarn}`, tone: saveWarn ? 'warn' : 'ok' };
   if (r.added.size) {
     const hint = missingHint(r);
-    return { text: `SAVED ${r.added.size} CHIPS${hint ? ` · ${hint}` : ''}${issueNote}${saveWarn}`, tone: 'warn' };
+    const action = saveWarn ? 'LOADED' : 'SAVED';
+    return { text: `${action} ${r.added.size} CHIPS${hint ? ` · ${hint}` : ''}${issueNote}${saveWarn}`, tone: 'warn' };
   }
+  if (r.matched && saveWarn) return { text: `ROMS IN MEMORY ONLY${issueNote}${saveWarn}`, tone: 'warn' };
   if (r.matched) return { text: `ROMS ALREADY LOADED${issueNote}`, tone: issueNote ? 'warn' : 'ok' };
   if (r.errors.length) return { text: r.errors[0].toUpperCase(), tone: 'err' };
   if (r.unmatchedFiles.length) return { text: `NO MATCHING MAME ROMS IN ${r.unmatchedFiles[0]}`, tone: 'err' };
