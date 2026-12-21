@@ -349,7 +349,7 @@ export const ROWS: readonly Row[] = [
   {
     key: 'resume', label: 'RESUME LEVEL', section: 'all',
     help: 'ON saves your game when you pause or close the app. ' +
-      'Tap CONT on the title screen to pick up paused from the exact moment you left.',
+      'Tap CONT in the game list or on the title screen to pick up paused from the exact moment you left.',
   },
   {
     key: 'altNames', label: 'GHOST NAMES', section: 'advanced', games: ['pacman', 'pacplus'],
@@ -522,9 +522,9 @@ export function parseSettings(raw: unknown, fallbackPad: PadMode = DEFAULT_SETTI
 }
 /** Apply a stored or successfully imported settings object, including the viewport-dependent PAD default. */
 export function applyStoredSettings(raw: Record<string, unknown>): Settings {
-  const fb = typeof window !== 'undefined'
-    ? defaultPadForViewport(window.innerWidth || screen.width, window.innerHeight || screen.height)
-    : DEFAULT_SETTINGS.pad;
+  const fb = typeof window === 'undefined' ? DEFAULT_SETTINGS.pad
+    : window.AndroidApp?.isTv?.() ? 'hidden'   // nobody can touch the arrows on a TV
+    : defaultPadForViewport(window.innerWidth || screen.width, window.innerHeight || screen.height);
   padExplicit = raw.padExplicit === true
     || (raw.padExplicit === undefined
       && ((OPTIONS.pad as unknown[]).includes(raw.pad) || typeof raw.pad === 'boolean'));

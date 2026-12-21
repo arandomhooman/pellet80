@@ -3,7 +3,7 @@
 // and damaged ones, the game events under way) and what src/games.ts says about saves before a machine runs. Run via
 // `npm test`.
 import { PAC_BOARD, PacMachine, WSG_MAX_WRITES, wsgWords, wsgWrite, type PacSnapshot } from '../src/board/machine.ts';
-import type { GamePack } from '../src/board/romset.ts';
+import type { GamePack } from '../src/roms/romset.ts';
 import { WSG_ENABLE, WSG_ENABLED, WSG_FRAME, WSG_LOG, WSG_LOGGED } from '../src/board/worklet-core.ts';
 import { expectedRomCrc, isSnapshotOf } from '../src/games.ts';
 import type { GameKind, Machine } from '../src/machine.ts';
@@ -257,6 +257,10 @@ const programPack = (code: readonly number[], data: Record<number, number> = {})
   check(m.events().length === 0, 'Jr. prize bounces do not signal extra lives');
   m.board.mem[0x4e9c] = 4;
   check(m.events().join() === 'extraLife' && m.events().length === 0, 'Jr. bit 2 grants one extra-life event');
+  m.board.mem[0x4e00] = 3;
+  check(m.playing, 'a maze under way is playing');
+  m.board.mem[0x4e04] = 7;
+  check(!m.playing, 'the last GAME OVER banner is not playing: nothing is saved there');
   check(jrOffset(1, 11) === 0x772 && jrOffset(2, 53) === 0x40 && jrOffset(33, 0) === 0x6ff,
     'Jr. fixed HUD and both corners of the scrolling map');
 }

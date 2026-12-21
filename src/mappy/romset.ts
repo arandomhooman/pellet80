@@ -1,10 +1,10 @@
-// The Super Pac-Man board's games from the imported chips (src/board/romset.ts matches them): which version of Super
+// The Super Pac-Man board's games from the imported chips (src/roms/romset.ts matches them): which version of Super
 // Pac-Man runs, the program image the two CPUs see, the video chips, the sound PROM, and the CRC that ties a saved
 // game to that program. Pure functions; the board's machine (src/mappy/machine.ts) uses them.
 import type { GameKind } from '../machine.ts';
 import type { Settings } from '../settings.ts';
-import { GAME_SETS, type ChipId, type ChipPool } from '../board/romset.ts';
-import { crc32 } from '../board/zip.ts';
+import { GAME_SETS, type ChipId, type ChipPool } from '../roms/romset.ts';
+import { crc32 } from '../roms/zip.ts';
 import type { MappyGame, MappyRoms } from './board.ts';
 import type { MappyFont, MappyVideoRoms } from './video.ts';
 
@@ -44,7 +44,7 @@ const LAYOUTS: Record<MappyKind, Partial<Record<MappyVersion, Layout>>> = {
  *  it (src/app/saves.ts); test/lockstep/machine.ts checks it against the real chips. */
 export const SUPERPAC_PROGRAM_CRC: Readonly<Record<MappyVersion, number>> = { namco: 0x480b8210, midway: 0xfdf9d3ee };
 
-/** Each version's complete chip set in src/board/romset.ts's GAME_SETS, by its place there. */
+/** Each version's complete chip set in src/roms/romset.ts's GAME_SETS, by its place there. */
 const SET_INDEX: Record<MappyVersion, number> = { namco: 0, midway: 1 };
 
 /** Everything a Super Pac-Man board machine is built from. */

@@ -10,7 +10,7 @@ import { createBoard, FRAME_T, type Board, type BoardSnapshot } from './board.ts
 import { PacEvents } from './events.ts';
 import { setGfxPack } from './gfx.ts';
 import { renderBoard, resetRenderCache } from './render.ts';
-import { buildGamePack, EXPECTED_VIEW_CRC, type GamePack, type PacGameKind } from './romset.ts';
+import { buildGamePack, EXPECTED_VIEW_CRC, type GamePack, type PacGameKind } from '../roms/romset.ts';
 import { scoreTiles } from './score.ts';
 import { WSG_ENABLED, WSG_FRAME, WSG_LOG, WSG_LOGGED, type WsgFrame } from './worklet-core.ts';
 
@@ -254,7 +254,8 @@ export class PacMachine implements Machine {
 
   // ---- status from RAM (valid while booted)
   get mode(): number { return this.booted ? this.board.mem[0x4e00] : 0; }
-  get playing(): boolean { return this.mode === MODE_PLAY; }
+  /** Not the last GAME OVER banner (0x4E04 = 7, about 2 s, every player out): nothing is left to save there. */
+  get playing(): boolean { return this.mode === MODE_PLAY && this.board.mem[0x4e04] !== 7; }
   /** A game is under way: play, or the start already accepted (mode 2 sub-state 0x4E03 >= 2: the start tune, about
    *  140 frames before mode 3). False on the attract and PUSH START screens. */
   get inGame(): boolean {
@@ -320,6 +321,7 @@ export class PacMachine implements Machine {
 
   /** Draw the picture from video, colour and sprite RAM, rotated while flipped; `paused` adds PAUSED. */
   render(ctx: CanvasRenderingContext2D, paused: boolean) { renderBoard(ctx, this.board, paused); }
+  forgetPicture() { resetRenderCache(); }
 
   /** The game events of the frame just run, each once. Call once after each frame(). */
   events(): readonly GameEvent[] { return this.seen.update(this.board.mem, this.inMaze); }
@@ -333,6 +335,8 @@ export class PacMachine implements Machine {
   snapshot(): PacSnapshot {
     return { board: this.board.snapshot(), booted: this.booted, frames: this.frames };
   }
+  /** A snapshot is all this board needs to go on. */
+  continuesCold(): boolean { return true; }
   /** Put a snapshot back: the board checks its part in full first (a damaged one, or another game's, throws and
    *  leaves the machine as it was). The game events under way in it count as seen. */
   restore(snap: unknown) {

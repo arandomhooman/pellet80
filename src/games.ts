@@ -1,7 +1,7 @@
 // Which board runs each game, and making a game's machine: the one place a board is tied to its games. A new board
 // adds its MachineMaker (src/machine.ts) here, for each of its games.
 import { PAC_BOARD } from './board/machine.ts';
-import type { ChipPool } from './board/romset.ts';
+import type { ChipPool } from './roms/romset.ts';
 import type { GameKind, Machine, MachineMaker } from './machine.ts';
 import { MAPPY_BOARD } from './mappy/machine.ts';
 import type { Settings } from './settings.ts';

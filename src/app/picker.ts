@@ -3,7 +3,7 @@ import wsgWorkletUrl from '../wsg-worklet.ts?worker&url';
 import {
   BASE_CHIPS, CHIP_SPECS, EXCLUSIVE_CHIPS, GAME_SETS, PROM_CHIPS, SUPERPAC_MIDWAY, SUPERPAC_SHARED,
   hasAnyGameChips, isGameReady, missingChips, neededChips,
-} from '../board/romset.ts';
+} from '../roms/romset.ts';
 import { createMachine } from '../games.ts';
 import { ALL_GAMES, GAME_NAMES, type GameKind } from '../machine.ts';
 import { highScoreText, saveSettings } from '../settings.ts';
@@ -118,8 +118,8 @@ export function showPicker() {
 
 /** Power on a new board for game `kind`, the last one switched off (its high score stored first), from a clean
  *  session: the TEST switch off and its session over, nothing paused or held, no hidden run or confirm under way. A
- *  new board, not the old one reset, so that it runs the program VERSION picks now. A direct CONT always boots
- *  offscreen so that both boards have their factory scores before the saved frame is restored. */
+ *  new board, not the old one reset, so that it runs the program VERSION picks now. A direct CONT shows the saved
+ *  frame at once, or after a boot offscreen for an older save (src/app/cabinet.ts: continueCold). */
 function powerOnGame(kind: GameKind, mode: BootAction, alreadySaved = false) {
   sound.resume();
   void sound.unlock();

@@ -7,7 +7,7 @@ Licensed under the SIL Open Font License, Version 1.1 (`assets/fonts/OFL.txt`).
 ## MAME Hardware Documentation & Reference Tables
 Jr. Pac-Man hardware and PAL address masks follow MAME 0.289's `src/mame/pacman/jrpacman.cpp` (Nicola Salmoria, decryption table by David Caldwell) and `pacman_v.cpp`. The BSD-3-Clause terms below apply.
 
-Ms. Pac-Man auxiliary-board decryption/patch tables, Pac-Man Plus decryption tables (`src/board/romset.ts`, derived from `pacman.cpp` by Nicola Salmoria and Stephane Humbert), and Z80 opcode timing reference tables (`src/z80/z80.mjs`, derived from `z80.cpp` by Juergen Buchmueller) are adapted from MAME documentation and source code (BSD-3-Clause):
+Ms. Pac-Man auxiliary-board decryption/patch tables, Pac-Man Plus decryption tables (`src/roms/romset.ts`, derived from `pacman.cpp` by Nicola Salmoria and Stephane Humbert), and Z80 opcode timing reference tables (`src/z80/z80.mjs`, derived from `z80.cpp` by Juergen Buchmueller) are adapted from MAME documentation and source code (BSD-3-Clause):
 
 Copyright (c) MAMEdev and contributors (Nicola Salmoria, Stephane Humbert, Juergen Buchmueller).
 Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:

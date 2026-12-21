@@ -1,8 +1,8 @@
 // Synthetic video test. Reference CRCs are of MAME 0.289's 224x288 RGB snapshots after six
 // frames at each register setting. The CPU halts, so the fixture controls every display write.
 import { PacMachine } from '../src/board/machine.ts';
-import { buildGamePack, CHIP_SPECS, type ChipPool } from '../src/board/romset.ts';
-import { crc32 } from '../src/board/zip.ts';
+import { buildGamePack, CHIP_SPECS, type ChipPool } from '../src/roms/romset.ts';
+import { crc32 } from '../src/roms/zip.ts';
 import { DEFAULT_SETTINGS } from '../src/settings.ts';
 
 // Just the integer blits, clip and 180-degree rotation used by the board renderer.

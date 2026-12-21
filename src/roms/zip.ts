@@ -137,9 +137,9 @@ export async function unzipDetailed(
     if (name.endsWith('/') || uncompSize === 0) continue;
     // Nested archives usually do not have chip-sized lengths. Detect them before filtering.
     if (/\.(zip|rar|7z)$/i.test(name)) nestedCount++;
-    if (method !== 0 && method !== 8) { unsupportedCount++; continue; }
     if (uncompSize > MAX_ENTRY_BYTES) continue;
     if (allowedSizes && !allowedSizes.has(uncompSize)) continue;
+    if (method !== 0 && method !== 8) { unsupportedCount++; continue; }
     if (flags & 1) { encryptedCount++; continue; }
     if (localOff + 30 > len || view.getUint32(localOff, true) !== 0x04034b50) { corruptCount++; continue; }
     const lNameLen = view.getUint16(localOff + 26, true);

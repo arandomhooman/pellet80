@@ -1,15 +1,15 @@
 // ROM-free unit tests for ZIP unpacker (STORED + DEFLATE + corrupt resilience + merged >512-entry ZIPs),
 // CRC32, MAME PROM/tile/sprite hardware decoders, and chip-pool management. Zero copyrighted ROMs.
-import { crc32, unzip, unzipDetailed } from '../src/board/zip.ts';
+import { crc32, unzip, unzipDetailed } from '../src/roms/zip.ts';
 import {
   applySpeedupPatch, decodePromPalette, decodeSprites5f, decodeTiles5e, decodeWaves1m,
   decryptPacPlus, importRomBuffers, isGameReady, missingChips, neededChips, BASE_CHIPS, CHIP_SPECS, EXCLUSIVE_CHIPS,
   UNSUPPORTED_CHIPS, buildGamePack, EXPECTED_VIEW_CRC,
   GAME_SETS, SUPERPAC_MIDWAY, SUPERPAC_NAMCO, SUPERPAC_SHARED, type ChipId, type ChipPool,
-} from '../src/board/romset.ts';
-import { removeGameRoms, clearAllRoms } from '../src/board/romstore.ts';
+} from '../src/roms/romset.ts';
+import { removeGameRoms, clearAllRoms } from '../src/roms/romstore.ts';
 import { ALL_GAMES, GAME_NAMES, type GameKind } from '../src/machine.ts';
-import { importStatus, type ImportResult } from '../src/romtext.ts';
+import { importStatus, type ImportResult } from '../src/roms/romtext.ts';
 
 declare const process: { exit(c: number): void };
 let fails = 0;
@@ -150,6 +150,8 @@ eq(crc32(new TextEncoder().encode('123456789')), 0xcbf43926, 'CRC32 IEEE standar
     view.setUint16(8, method, true);
     view.setUint16(directory + 10, method, true);
     check((await problem(unsupported)).includes('unsupported compression'), `ZIP method ${method} gets repack advice`);
+    const extra = await unzipDetailed(unsupported, new Set([b.length + 1]));
+    eq(extra.unsupportedCount, 0, `method ${method} on a file no chip has the size of is no reason to repack`);
   }
 
   // Corrupt DEFLATE sibling must not reject the whole archive
@@ -364,7 +366,7 @@ eq(crc32(new TextEncoder().encode('123456789')), 0xcbf43926, 'CRC32 IEEE standar
   eq(badRep.unmatchedFiles.join(','), 'not_a_rom.bin', 'non-ROM reported in unmatchedFiles');
 }
 
-// 6. The status line after an import (src/romtext.ts): what the import completed, else what it still lacks
+// 6. The status line after an import (src/roms/romtext.ts): what the import completed, else what it still lacks
 {
   const ids = (...groups: (readonly ChipId[])[]): ChipId[] => [...new Set(groups.flat())];
   const poolOf = (chips: readonly ChipId[]): ChipPool => Object.fromEntries(chips.map((id) => [id, new Uint8Array(1)]));

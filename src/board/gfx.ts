@@ -1,6 +1,6 @@
 // Pure ROM-free tile & sprite canvas renderer driven by a GfxPack (decoded from ROMs 5e, 5f, 7f, 4a).
 // Contains zero bundled pixel or palette data; call setGfxPack() before rendering.
-import type { GfxPack } from './romset.ts';
+import type { GfxPack } from '../roms/romset.ts';
 
 let gfx: GfxPack | null = null;
 const tileCache = new Map<number, HTMLCanvasElement>();
@@ -9,6 +9,11 @@ const sprCache = new Map<number, HTMLCanvasElement | null>();
 export function setGfxPack(pack: GfxPack) {
   if (pack === gfx) return;
   gfx = pack;
+  clearGfxCache();
+}
+
+/** Draw every tile and sprite again when next needed. */
+export function clearGfxCache() {
   tileCache.clear();
   sprCache.clear();
 }

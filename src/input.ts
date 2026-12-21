@@ -237,15 +237,15 @@ export function setupGamepad(h: GamepadHandlers) {
  *  the page outside the controls (`fromKey` false) and the Enter and Space keys (`fromKey` true). `swipeThreshold` is
  *  how far (CSS px) a finger must move before it counts as a swipe (SWIPE SENSITIVITY), read at every move. Returns a
  *  function that lets go of a swipe or D-pad press under way, for when its pointer's release will not come (each
- *  follows one pointer and takes no other press until it ends). While a screen covers the game, the arrow keys go to
- *  `menu.dir` instead, and Enter or Space with no control focused to `menu.press`; on a focused control the browser
- *  presses it. */
+ *  follows one pointer and takes no other press until it ends). While `menu.open` (a screen covers the game), the arrow
+ *  keys go to `menu.dir` instead, and Enter or Space with no control focused to `menu.press`; on a focused control the
+ *  browser presses it. */
 export function setupInput(
   onDir: (d: Dir) => void,
   onTap: (fromKey: boolean) => void,
   swipeThreshold: () => number = () => 14,
   onPadHold?: (d: Dir | -1) => void,
-  menu?: { dir: (d: Dir) => void; press: () => void },
+  menu?: { open: () => boolean; dir: (d: Dir) => void; press: () => void },
   singleSwipe?: () => boolean,
 ): () => void {
   // W, A, S, D in both cases, so that Caps Lock or Shift does not stop the steering
@@ -254,10 +254,8 @@ export function setupInput(
     w: UP, a: LEFT, s: DOWN, d: RIGHT, W: UP, A: LEFT, S: DOWN, D: RIGHT,
   };
   const arrows: Record<string, Dir> = { ArrowUp: UP, ArrowLeft: LEFT, ArrowDown: DOWN, ArrowRight: RIGHT };
-  const modalOpen = () => !!document.querySelector('#dip:not([hidden]), #roms:not([hidden]), #picker:not([hidden])');
   addEventListener('keydown', (e) => {
-    if (modalOpen()) {
-      if (!menu) return;
+    if (menu?.open()) {
       if (e.key in arrows) {
         menu.dir(arrows[e.key]);
         e.preventDefault();   // the focus moves, and scrolls the screen as far as it needs

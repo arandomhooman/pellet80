@@ -6,7 +6,7 @@
 //                                    [--core <file>]
 //
 // --roms   folder of MAME ROM zips (pacman.zip, mspacman.zip, pacplus.zip): the waveform PROM 82s126.1m (CRC a9cc86bf,
-//          the same chip in all three sets) is read through the app's own import (src/board/romset.ts) and, for the
+//          the same chip in all three sets) is read through the app's own import (src/roms/romset.ts) and, for the
 //          decode check, straight from the zips; the program ROMs run the app's board for leg B.
 // --dumps  folder of reference dumps: every folder up to two levels down with io.bin, iolog.bin and scenario.txt
 //          (the reference tooling's pacdump.lua output) is a scenario. sound.wav (MAME's -wavwrite at -samplerate
@@ -71,9 +71,9 @@
 import { readFileSync, readdirSync, existsSync, statSync, writeFileSync } from 'node:fs';
 import { join, basename, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { unzip } from '../../src/board/zip.ts';
+import { unzip } from '../../src/roms/zip.ts';
 import { PacMachine, wsgWords, wsgWrite } from '../../src/board/machine.ts';
-import { applySpeedupPatch, buildGamePack, importRomBuffers, isGameReady } from '../../src/board/romset.ts';
+import { applySpeedupPatch, buildGamePack, importRomBuffers, isGameReady } from '../../src/roms/romset.ts';
 import { DEFAULT_SETTINGS } from '../../src/settings.ts';
 
 // ---- arguments ----------------------------------------------------------------------------------------------------

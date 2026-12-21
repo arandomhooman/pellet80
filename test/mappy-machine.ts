@@ -396,6 +396,12 @@ const inputs = (m: MappyMachine) => {
   check(!m.inMaze && m.lives === 3, 'between rounds it holds');
   r[0x1086] = 0; m.frame();
   check(!m.playing && m.lives === 2, 'out of play: the count as it stands');
+  r[0x1047] = 2;
+  check(m.otherPlayerIn, 'two players, the one waiting has lives');
+  r[0x1047] = 0;
+  check(!m.otherPlayerIn, 'the one waiting is out');
+  r[0x1047] = 2; r[0x1082] = 0;
+  check(!m.otherPlayerIn, 'one player: nobody waits');
 }
 
 // Pac & Pal keeps the previous game's inactive block until P2 starts. CONT reads these scores after RESET.
@@ -416,6 +422,12 @@ const inputs = (m: MappyMachine) => {
     r[0x1023] = flags;
     check(p.scores.join() === '35010,50010', 'P1 playing again keeps P2 points even after P2 is out');
   }
+  r[0x19a4] = 0; r[0x1023] = 0xbd;
+  check(p.players === 2 && p.otherPlayerIn, 'P1’s first turn: P2 has not played yet and is still in');
+  r[0x1023] = 0x9d;
+  check(!p.otherPlayerIn, 'P2 has played and is out');
+  r[0x19a4] = 1;
+  check(p.otherPlayerIn, 'P2 has a life left');
 }
 
 // ---- the high score: RAM and the HUD digits
@@ -584,7 +596,7 @@ const inputs = (m: MappyMachine) => {
     check(readHighTable(unsorted, kind) === null, `${kind}: rejects unsorted table`);
   }
 
-  // settled gate, bootTable capture, injectHighTable, resetHighTable, setHigh(0), and restore() keeping bootTable
+  // settled gate, bootTable capture, injectHighTable, resetHighTable, setHigh(0), and bootTable in snapshots
   for (const kind of ['superpac', 'pacnpal'] as const) {
     const m = make(kind);
     const r = m.board.ram;
@@ -620,9 +632,11 @@ const inputs = (m: MappyMachine) => {
     m.injectHighTable(LOWER_SYNTH);
     check(m.high === 40000 && highTablesEqual(m.highTable, LOWER_SYNTH),
       `${kind}: table below current high writes verbatim without lowering scalar high`);
-    // snapshot has no bootTable field; restore() keeps the running machine's own bootTable
-    const snap = JSON.parse(JSON.stringify(m.snapshot())) as MappyMachineSnapshot;
-    check(!('bootTable' in snap), `${kind}: bootTable is not part of MappyMachineSnapshot`);
+    // a snapshot carries bootTable; one from v1.2.1 or earlier has none, and restore() keeps the running machine's own
+    const full = JSON.parse(JSON.stringify(m.snapshot())) as MappyMachineSnapshot;
+    const { bootTable, ...snap } = full;
+    check(bootTable?.length === 40 && m.continuesCold(full) && !m.continuesCold(snap) && !m.continuesCold(null),
+      `${kind}: a snapshot with the factory table needs no boot first, an older one does`);
     m.resetHighTable();
     check(!m.hasCustomTable, `${kind}: factory table before restore`);
     m.restore(snap);
@@ -637,6 +651,28 @@ const inputs = (m: MappyMachine) => {
     fresh.frame();
     check(!fresh.hasCustomTable && highTablesEqual(fresh.highTable, LOWER_SYNTH),
       `${kind}: fresh machine after restore does not mis-capture snapshot table as bootTable`);
+    // with the factory table in the snapshot, a machine that never booted goes on as the one it was taken from
+    const cold = make(kind);
+    cold.restore(full);
+    check(cold.settled && cold.hasCustomTable && highTablesEqual(cold.highTable, LOWER_SYNTH) && cold.high === 40000,
+      `${kind}: a cold restore is settled, with the snapshot's own table`);
+    cold.setHigh(0);
+    check(!cold.hasCustomTable && highTablesEqual(cold.highTable, FACTORY_SYNTH) && cold.high === 30000,
+      `${kind}: and RESET HIGH SCORE there puts back the factory table`);
+    const kept = JSON.stringify(cold.snapshot());
+    for (const bad of [[], bootTable!.slice(1), bootTable!.map(() => 256), bootTable!.map(() => 0xaa), 'x', null]) {
+      let refused = false;
+      try { cold.restore({ ...full, bootTable: bad }); } catch { refused = true; }
+      check(refused && JSON.stringify(cold.snapshot()) === kept, `${kind}: a damaged factory table is refused, nothing changed`);
+    }
+    // a table the board cannot read back is left out, so that the save still loads (after a boot)
+    const odd = make(kind);
+    boot(odd);
+    odd.frame();
+    odd.frame();
+    const plain = JSON.parse(JSON.stringify(odd.snapshot())) as MappyMachineSnapshot;
+    check(odd.settled && !('bootTable' in plain) && !odd.continuesCold(plain), `${kind}: an unreadable factory table is left out`);
+    odd.restore(plain);
     // watchdog reset clears bootTable until settled again
     m.board.ram[0x1f01] = 1;
     for (let k = 0; k < 20 && m.booted; k++) m.frame();

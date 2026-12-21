@@ -14,6 +14,7 @@ declare global {
     __pellet80AudioNoisy?: () => void;
     /** MainActivity's JavascriptInterface. */
     AndroidApp?: {
+      isTv?: () => boolean;
       setKeepScreenOn?: (on: boolean) => void;
       setGestureExclusion?: (topCss: number, bottomCss: number) => void;
       /** A navigator.vibrate() pattern as text ("250", "25,50,40") at a strength of 1 to 255, or -1 for the
@@ -22,6 +23,15 @@ declare global {
     };
   }
 }
+
+/** The app runs on a TV: a remote's arrows, OK and Back work everything, and nobody touches the screen. */
+export const isTv = (): boolean => {
+  try {
+    return !!window.AndroidApp?.isTv?.();
+  } catch {
+    return false;
+  }
+};
 
 export function setKeepScreenOn(on: boolean) {
   try {

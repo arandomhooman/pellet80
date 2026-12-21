@@ -1,10 +1,10 @@
 // Lockstep check of the Super Pac-Man board (src/mappy/board.ts) against MAME 0.289's per-frame reference dumps.
 // See README.md here. Run:
 //   node test/lockstep/lockstep.ts --roms <dir with the ROM zips> --dumps <ref\dumps> [options]
-// The ROM zips are read at run time with the app's own unzip (src/board/zip.ts); nothing derived from them is kept.
+// The ROM zips are read at run time with the app's own unzip (src/roms/zip.ts); nothing derived from them is kept.
 import { createMappyBoard, defaultInputs, type MappyBoard, type MappyGame, type MappyInputs, type MappySnapshot }
   from '../../src/mappy/board.ts';
-import { unzip, crc32 } from '../../src/board/zip.ts';
+import { unzip, crc32 } from '../../src/roms/zip.ts';
 
 // ---- Node built-ins through process.getBuiltinModule, typed here (the repo has no @types/node)
 interface Fs {

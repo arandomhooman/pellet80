@@ -1,12 +1,12 @@
 // Browser side of test/refcheck/pac-video.mjs. pac-video.mjs bundles this file with the app's own Vite (same
 // bundler, target and minifier as the release build) and loads it in headless Chrome. It uses the app's real code
 // path for the Pac-Man board's picture:
-//   importRomBuffers -> buildGamePack (src/board/romset.ts: the zip import, decodePromPalette, decodeTiles5e,
+//   importRomBuffers -> buildGamePack (src/roms/romset.ts: the zip import, decodePromPalette, decodeTiles5e,
 //   decodeSprites5f), setGfxPack + resetRenderCache (src/board/gfx.ts, render.ts, as PacMachine's constructor does),
 //   createBoard (src/board/board.ts) for the Board object, and renderBoard (src/board/render.ts, with gfx.ts and
 //   spritepos.ts) on a 224 x 288 2D canvas made as src/app/crt.ts makes its frame canvas ({ alpha: false }, identity
 //   transform, no smoothing). The pixels are read back with getImageData.
-import { importRomBuffers, buildGamePack } from '../../src/board/romset.ts';
+import { importRomBuffers, buildGamePack } from '../../src/roms/romset.ts';
 import { setGfxPack } from '../../src/board/gfx.ts';
 import { renderBoard, resetRenderCache, W, H } from '../../src/board/render.ts';
 import { createBoard } from '../../src/board/board.ts';

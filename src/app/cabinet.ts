@@ -118,6 +118,7 @@ export function powerOn(m: Machine, selfTest: boolean, action: BootAction = 'res
   bootAction = action;
   resumed = false;
   resetBegins();
+  if (action === 'continue' && continueCold(m)) return;
   if (selfTest) {
     m.powerOn(false);
   } else if (spreadsHidden(m)) {
@@ -127,6 +128,15 @@ export function powerOn(m: Machine, selfTest: boolean, action: BootAction = 'res
     m.powerOn(true);
   }
   onBoot();
+}
+
+/** CONT on the picker: straight to the saved frame, with no boot behind a black screen first, when the save has all
+ *  the machine needs for that. False leaves it to onBoot, at the end of a hidden run. */
+function continueCold(m: Machine): boolean {
+  const save = savedGame();
+  if (!save || !m.continuesCold(save.snap)) return false;
+  m.powerOn(false);
+  return continueGame();
 }
 
 /** QUIT (paused only): the first tap arms it (QUIT? for 3 s) and saves the game (RESUME LEVEL); the second powers
@@ -188,10 +198,10 @@ export function start(players: 1 | 2) {
  *  until a tap. */
 export function continueGame(): boolean {
   const m = session.machine;
-  // A restore needs the factory table captured at the end of boot.
-  if (!m?.settled) return false;
+  if (!m) return false;
   const save = savedGame();
-  if (!save) return false;
+  // an older save needs the factory table captured at the end of boot
+  if (!save || !(m.settled || m.continuesCold(save.snap))) return false;
   const prevHigh = m.high === m.defaultHigh ? 0 : m.high;
   try {
     m.restore(save.snap);
@@ -204,6 +214,8 @@ export function continueGame(): boolean {
   // the program put back never saw TEST (no game is saved in TEST's session), and the one that did is gone with
   // its reset: without this, CONT in the frame before that reset left the session on, and the game unsaved
   pendingBootHigh = null;
+  bootAction = 'restart';
+  session.nextLatch = null;
   session.testSession = false;
   session.latched = restoredSwitches(m.kind, save.switches);
   resumed = true;

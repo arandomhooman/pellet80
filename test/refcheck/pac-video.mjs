@@ -47,7 +47,7 @@ import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import http from 'node:http';
-import { unzip, crc32 } from '../../src/board/zip.ts';
+import { unzip, crc32 } from '../../src/roms/zip.ts';
 import { launchChrome, DEFAULT_CHROME } from '../e2e/lib.mjs';
 import { readPng, writePng } from '../e2e/png.mjs';
 import * as M from './pac-video-model.mjs';

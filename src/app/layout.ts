@@ -2,7 +2,7 @@
 // portrait and landscape, and telling Android which part of the screen edge belongs to the game.
 import { SCREEN_H as H, SCREEN_W as W, type GameKind } from '../machine.ts';
 import { snapOffset, wholeScale, wholeSize } from '../scaling.ts';
-import { setGestureExclusion } from './android.ts';
+import { isTv, setGestureExclusion } from './android.ts';
 import { ensureLoop } from './clock.ts';
 import { sizeCrt } from './crt.ts';
 import { barEl, canvas, dpadEl, fireEl, muteBtn, overlayOpen, padEl, stageEl } from './dom.ts';
@@ -219,10 +219,10 @@ function fitBar() {
 }
 
 /** Show the game's button when the machine picked has one (MachineFeatures.button), with its label, and lay out
- *  again. */
+ *  again. Not on a TV, where the remote's OK is the button. */
 export function applyButtonFeature() {
   const m = session.machine;
-  const shown = !!m?.features.button;
+  const shown = !!m?.features.button && !isTv();
   if (m && shown) fireEl.textContent = BUTTON_LABELS[m.kind] || '●';
   if (fireShown() === shown) return;
   fireEl.hidden = !shown;

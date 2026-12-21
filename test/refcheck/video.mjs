@@ -20,7 +20,7 @@
 import { readFileSync, readdirSync, existsSync, statSync, openSync, readSync, closeSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
-import { unzip, crc32 } from '../../src/board/zip.ts';
+import { unzip, crc32 } from '../../src/roms/zip.ts';
 import { writePng } from '../e2e/png.mjs';
 import {
   decodeMappyGfx, MappyVideo, VIDEO_W, VIDEO_H, SPRITE_A, SPRITE_B, SPRITE_C, ATTR_BASE, videoRamOffset,

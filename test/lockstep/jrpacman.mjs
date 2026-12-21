@@ -1,7 +1,7 @@
 // Optional real-board smoke test. Run with node test/lockstep/jrpacman.mjs path/to/jrpacman.zip
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { importRomBuffers, isGameReady } from '../../src/board/romset.ts';
+import { importRomBuffers, isGameReady } from '../../src/roms/romset.ts';
 import { createMachine, expectedRomCrc } from '../../src/games.ts';
 import { DEFAULT_SETTINGS } from '../../src/settings.ts';
 

@@ -221,6 +221,14 @@ export function presentCrt(m: Machine, black: boolean, paused: boolean): boolean
   }
 }
 
+/** The browser dropped what the page's canvases held (its graphics process ended) and has them back, blank: draw
+ *  every picture again, the tiles and sprites the board keeps too. */
+export function redrawLost() {
+  session.machine?.forgetPicture?.();
+  session.dirty = true;
+  ensureLoop();
+}
+
 /** Fall back to SCANLINES for this session. */
 function giveUp(why: string): false {
   failed = true;
@@ -264,8 +272,7 @@ function start(): boolean {
     if (!gpu && !g.isContextLost()) {
       giveUp('the shader did not build again after the context came back');
     }
-    session.dirty = true;
-    ensureLoop();
+    redrawLost();
   });
   canvas.after(c);
   glCanvas = c;

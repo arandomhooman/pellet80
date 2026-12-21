@@ -18,6 +18,7 @@ Controls and display
 • Swipe or slide across the D-pad. Move it to either side or hide it.
 • Use SPEED in Super Pac-Man and FIRE in Pac & Pal.
 • Play and navigate menus with a Bluetooth or USB gamepad. If the active controller disconnects, play pauses.
+• Play on Android TV with just the remote. Importing ROMs there needs a file manager app.
 • Choose sharp pixels, scanlines or a CRT effect. Use landscape controls on tablets and handhelds.
 • Adjust cabinet switches, swipe sensitivity, sound and haptics.
 

@@ -4,7 +4,7 @@
 // writePng(file, w, h, rgb): rgb has 3 bytes per pixel, rows top first.
 import { writeFileSync } from 'node:fs';
 import { deflateSync, inflateSync } from 'node:zlib';
-import { crc32 } from '../../src/board/zip.ts';
+import { crc32 } from '../../src/roms/zip.ts';
 
 export function writePng(file, w, h, rgb) {
   const raw = Buffer.alloc(h * (w * 3 + 1));

@@ -11,7 +11,7 @@ import {
 } from './dom.ts';
 import { bindGamepadFocus, handleBack } from './lifecycle.ts';
 import {
-  menuDir, menuDirHeld, menuDirPressed, menuDirReleased, menuPress, padUsed, wireMenus,
+  menuDir, menuDirHeld, menuDirPressed, menuDirReleased, menuOpen, menuPress, padUsed, wireMenus,
 } from './menu.ts';
 import { showPicker } from './picker.ts';
 import { saveHigh } from './saves.ts';
@@ -102,14 +102,16 @@ export function wireBarButtons() {
 }
 
 /** Keys for desktop testing: R is SKIP, P is PAUSE / RESUME, M is SOUND, Escape is Android Back, 5 is COIN, 1 and 2
- *  are the start buttons (held like them), X is the game's button. The steering keys are in src/input.ts. */
+ *  are the start buttons (held like them), X is the game's button, and so is Enter (a TV remote's OK) in play. The
+ *  steering keys are in src/input.ts. */
 export function wireKeyboard() {
   const KEY_SWITCH: Record<string, Switch> = { '5': 'coin', '1': 'start1', '2': 'start2' };
   addEventListener('keydown', (e) => {
     // SKIP only where its button shows (in play, RACK TEST fitted): a press kept from a paused game or from under a
     // screen would skip the level on the first frames after it
     if ((e.key === 'r' || e.key === 'R') && !overlayOpen() && !rackBtn.hidden) pressRack();
-    if ((e.key === 'x' || e.key === 'X') && !e.repeat) pressButton(BUTTON_KEY);
+    const ok = e.key === 'Enter' && !menuOpen() && !inPowerOnTest() && !(e.target as Element | null)?.closest('button');
+    if ((e.key === 'x' || e.key === 'X' || ok) && !e.repeat) pressButton(BUTTON_KEY);
     // P and M act only where PAUSE and SOUND would: on the bar, with no screen over it
     if ((e.key === 'p' || e.key === 'P') && !e.repeat && !overlayOpen() && !pauseBtn.hidden) {
       setPaused(!session.paused);
@@ -127,7 +129,7 @@ export function wireKeyboard() {
     if (k && !e.repeat && !overlayOpen() && !SWITCH_BUTTON[k].hidden) pressSwitch(k);
   });
   addEventListener('keyup', (e) => {
-    if (e.key === 'x' || e.key === 'X') releaseButton(BUTTON_KEY);
+    if (e.key === 'x' || e.key === 'X' || e.key === 'Enter') releaseButton(BUTTON_KEY);
     const k = KEY_SWITCH[e.key];
     if (k) releaseSwitch(k);
   });
@@ -210,6 +212,7 @@ function wireTouch() {
     else if (fromKey && session.paused) setPaused(false);
   };
   onReleaseHeld(setupInput(steer, tap, () => settings.swipe, (d) => { session.padDir = d; }, {
+    open: menuOpen,
     dir: menuDir,
     press: menuPress,
   }, () => !!session.machine?.inNameEntry));
@@ -225,7 +228,7 @@ function wireGamepad() {
       if (session.machine?.inGame && !session.paused) setPaused(true);
     },
     onDir: (d) => {
-      if (overlayOpen()) {
+      if (menuOpen()) {
         menuDirPressed(d);
         return;
       }
@@ -248,7 +251,7 @@ function wireGamepad() {
       }
       m.dir = d;
     },
-    onDirHold: (d) => { if (overlayOpen()) menuDirHeld(d); },
+    onDirHold: (d) => { if (menuOpen()) menuDirHeld(d); },
     onDirRelease: () => {
       session.padDir = -1;
       menuDirReleased();
@@ -284,7 +287,7 @@ function wireGamepad() {
     },
     onStart2Release: () => { releaseSwitch('start2'); },
     onPrimary: () => {
-      if (overlayOpen()) {
+      if (menuOpen()) {
         menuPress();
         return;
       }

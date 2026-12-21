@@ -11,9 +11,9 @@ import { HIDDEN_FRAMES, runHidden } from '../../src/hidden.ts';
 import { highTablesEqual, type HighTable } from '../../src/highscore.ts';
 import {
   CHIP_SPECS, GAME_CHIPS, importRomBuffers, isGameReady, missingChips, type ChipPool,
-} from '../../src/board/romset.ts';
-import { removeGameRoms } from '../../src/board/romstore.ts';
-import { unzip, crc32 } from '../../src/board/zip.ts';
+} from '../../src/roms/romset.ts';
+import { removeGameRoms } from '../../src/roms/romstore.ts';
+import { unzip, crc32 } from '../../src/roms/zip.ts';
 import type { GameEvent, GameKind } from '../../src/machine.ts';
 import { defaultInputs, type MappyGame, type MappyInputs } from '../../src/mappy/board.ts';
 import { MappyMachine, pacnpalDips, scoreBytes, superpacDips, type MappyMachineSnapshot } from '../../src/mappy/machine.ts';

@@ -1,6 +1,7 @@
 package io.github.arandomhooman.pellet80;
 
 import android.app.Activity;
+import android.app.UiModeManager;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
@@ -8,6 +9,10 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.media.AudioAttributes;
@@ -189,7 +194,14 @@ public class MainActivity extends Activity {
             finishBackupSave(resultCode == RESULT_OK && data != null ? data.getData() : null);
             return;
         }
-        if (requestCode != REQ_PICK_ROM || fileCallback == null) return;
+        if (requestCode != REQ_PICK_ROM) return;
+        if (fileCallback == null) {
+            // Android ended the app, or the WebView's process, while the picker was out: the page that asked is gone
+            if (resultCode == RESULT_OK) {
+                Toast.makeText(this, "Pellet80 had to restart. Please pick the file again.", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         ValueCallback<Uri[]> cb = fileCallback;
         fileCallback = null;
         Uri[] results = null;
@@ -227,11 +239,34 @@ public class MainActivity extends Activity {
         intent.putExtra(Intent.EXTRA_TITLE, name);
         pendingBackup = text;
         try {
-            startActivityForResult(intent, REQ_SAVE_BACKUP);
+            startPicker(intent, REQ_SAVE_BACKUP);
         } catch (ActivityNotFoundException e) {
             pendingBackup = null;
             reportBackup("failed");
         }
+    }
+
+    /**
+     * Open a file picker. A TV has none of its own, only a stand-in that closes again at once, so there it is a file
+     * manager the user installed. Without one a message says so, and this fails as it does with no picker at all.
+     */
+    private void startPicker(Intent intent, int request) {
+        if (isTv(this)) {
+            ActivityInfo found = null;
+            int count = 0;
+            for (ResolveInfo app : getPackageManager().queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)) {
+                if (app.activityInfo.packageName.endsWith(".frameworkpackagestubs")) continue;
+                found = app.activityInfo;
+                count++;
+            }
+            if (found == null) {
+                Toast.makeText(this, "To pick files, install a file manager on this TV.", Toast.LENGTH_LONG).show();
+                throw new ActivityNotFoundException();
+            }
+            // with several, Android asks which one
+            if (count == 1) intent.setClassName(found.packageName, found.name);
+        }
+        startActivityForResult(intent, request);
     }
 
     /** The save picker is back, with the file the user picked ({@code uri}) or none (closed). The text is written off
@@ -518,14 +553,21 @@ public class MainActivity extends Activity {
             if (fileCallback != null) fileCallback.onReceiveValue(null);
             fileCallback = cb;
             boolean multi = params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            // A TV's file manager answers GET_CONTENT. With any type of file, Android's photo picker would come first.
+            boolean tv = isTv(MainActivity.this);
+            Intent intent = new Intent(tv ? Intent.ACTION_GET_CONTENT : Intent.ACTION_OPEN_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType("*/*");
+            intent.setType(tv ? mimeTypeOf(params) : "*/*");
             if (multi) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
             try {
-                startActivityForResult(intent, REQ_PICK_ROM);
+                startPicker(intent, REQ_PICK_ROM);
                 return true;
             } catch (ActivityNotFoundException e) {
+                if (tv) {
+                    fileCallback = null;
+                    cb.onReceiveValue(null);
+                    return true;
+                }
                 Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
                 fallback.addCategory(Intent.CATEGORY_OPENABLE);
                 fallback.setType("*/*");
@@ -540,6 +582,19 @@ public class MainActivity extends Activity {
                 }
             }
         }
+
+        /** The first MIME type the page's file input accepts (its list has file extensions too). */
+        private String mimeTypeOf(FileChooserParams params) {
+            if (params != null) {
+                for (String type : params.getAcceptTypes()) if (type.indexOf('/') > 0) return type;
+            }
+            return "*/*";
+        }
+    }
+
+    private static boolean isTv(Context context) {
+        UiModeManager ui = (UiModeManager) context.getSystemService(Context.UI_MODE_SERVICE);
+        return ui != null && ui.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
     }
 
     public static final class AndroidApp {
@@ -634,6 +689,12 @@ public class MainActivity extends Activity {
                 if (i % 2 == 0 && ms > 0) buzzes = true;
             }
             return buzzes ? timings : null;
+        }
+
+        /** The app runs on a TV, worked with a remote (src/app/android.ts: isTv). */
+        @JavascriptInterface
+        public boolean isTv() {
+            return MainActivity.isTv(activity);
         }
 
         @JavascriptInterface

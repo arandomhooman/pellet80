@@ -17,7 +17,7 @@
 // it (writes null) the frame's registers take effect at the frame's start, which sounds the same apart from the
 // voices' phases (test/refcheck/sound.mjs measures both).
 import type { SoundFrame, SoundSetup } from '../machine.ts';
-import { decodeWaves1m } from '../board/romset.ts';
+import { decodeWaves1m } from '../roms/romset.ts';
 import { N15XX_ENABLED, N15XX_FRAME, N15XX_LOG, N15XX_LOGGED } from './n15xx-core.ts';
 
 /** The most writes one frame's log carries; a longer log is left out (the frame's registers still go). */

@@ -4,9 +4,9 @@
 import {
   CHIP_SPECS, EXCLUSIVE_CHIPS, BASE_CHIPS, GAME_SETS, PROM_CHIPS, SUPERPAC_SHARED,
   type ChipId, type ChipPool,
-} from './board/romset.ts';
-import { ALL_GAMES, GAME_NAMES, type GameKind } from './machine.ts';
-import { LABELS, OPTIONS } from './settings.ts';
+} from './romset.ts';
+import { ALL_GAMES, GAME_NAMES, type GameKind } from '../machine.ts';
+import { LABELS, OPTIONS } from '../settings.ts';
 
 /** The names of the chip sets of a game that has more than one, in GAME_SETS order: Super Pac-Man's Namco and Midway
  *  sets, named as VERSION in SETTINGS names them (its options are in the same order). */

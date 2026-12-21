@@ -9,7 +9,7 @@ import {
 } from './dom.ts';
 import { applyPadSetting, refitAfterBarChange } from './layout.ts';
 import { savedGame } from './saves.ts';
-import { canStart, quitConfirm, session, settings, sound, startConfirm, uiState } from './state.ts';
+import { canStart, quitConfirm, session, sound, startConfirm, uiState } from './state.ts';
 
 let toastTimer = 0;
 

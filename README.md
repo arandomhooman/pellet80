@@ -1,18 +1,18 @@
 # Pellet80
 
-Pellet80 is an offline Android emulator for six Namco and Midway arcade games from 1980–1983. Bring your own arcade ROM ZIPs. No ads, no analytics, no `INTERNET` permission.
+Pellet80 is an offline emulator for Android phones, tablets and TVs. It runs six Namco and Midway arcade games from 1980–1983. Bring your own arcade ROM ZIPs. No ads, no analytics, no `INTERNET` permission.
 
 [Install](#install) · [First game](#first-game) · [ROMs](#roms) · [Controls](#controls) · [Saves and backups](#saves-and-backups) · [Reference](#reference)
 
 <p align="center">
-  <img src="assets/screenshots/01-picker-help.png" alt="Six-game picker with a saved Jr. Pac-Man game and a personal best of 250" width="197" />
+  <img src="assets/screenshots/01-picker-help.png" alt="Six-game picker with CONT buttons for saved Pac-Man and Jr. Pac-Man games" width="197" />
   <img src="assets/screenshots/02-settings.png" alt="Super Pac-Man settings for version, lives, difficulty and saving" width="208" />
   <img src="assets/screenshots/03-level1-phone.png" alt="Level 1 with touch controls in portrait" width="203" />
 </p>
 
 ## Install
 
-Download the signed APK from [GitHub Releases](https://github.com/arandomhooman/pellet80/releases/latest) or use [Obtainium](https://obtainium.imranr.dev/). Pellet80 requires Android 7.0 or later and an up-to-date Android System WebView.
+Download the signed APK from [GitHub Releases](https://github.com/arandomhooman/pellet80/releases/latest) or use [Obtainium](https://obtainium.imranr.dev/). Pellet80 requires Android 7.0 or later and an up-to-date Android System WebView. It also runs on [Android TV](#android-tv).
 
 **Upgrading from v1.1.0?** Install [v1.2.0](https://github.com/arandomhooman/pellet80/releases/tag/v1.2.0) or later over your existing app to keep your ROMs, settings and saves. To add Jr. Pac-Man, import your own `jrpacman.zip`.
 
@@ -59,7 +59,7 @@ If a game shows **INCOMPLETE** or **NEED**, open **ROMS** to see which chips are
 | Insert a coin | COIN | Select or X | 5 |
 | Start one or two players | 1P or 2P | Start or Y | 1 or 2 |
 | Continue a save from the title screen | CONT | A | C |
-| Super Pac-Man speed / Pac & Pal fire | SPEED or FIRE | A | X |
+| Super Pac-Man speed / Pac & Pal fire | SPEED or FIRE | A | X or Enter |
 | Pause or resume | PAUSE or RESUME | Start | P |
 | Choose a menu item | Tap it | D-pad or stick, then A | Arrows, then Enter |
 | Go back | Android Back | B | Esc |
@@ -68,13 +68,19 @@ On the title screen, **A** continues a saved game when **CONT** is available. Ot
 
 Losing focus or disconnecting the active controller pauses play. Release held controls before resuming. A fresh swipe or direction resumes play. A tap on the maze alone leaves the game paused.
 
+### Android TV
+
+Pellet80 appears among the TV’s games and works with the remote alone. The arrows steer and move through menus. **OK** picks a menu item and is the **SPEED** or **FIRE** button during play. **Back** pauses. A gamepad works too; on the title and pause screens, its **A** presses the highlighted button.
+
+Android TV has no file picker of its own. Before you import ROMs, install a file manager such as [Material Files](https://github.com/zhanghai/MaterialFiles) and copy the ZIPs to the TV.
+
 ## Saves and backups
 
 **RESUME LEVEL** and **SAVE HIGH SCORE** are independent and both start enabled.
 
 ### Continue a game
 
-Tap **CONT · LVL … SAVED** on the picker to go straight to your saved frame, paused. Press **RESUME** when ready. Tapping the game name still opens the title screen, where **CONT** also works. Confirming a new game or reaching game over clears the previous save.
+Tap **CONT · LVL … SAVED** on the picker to go straight to your saved frame, paused. Press **RESUME** when ready. Tapping the game name still opens the title screen, where **CONT** also works. Confirming a new game or reaching game over clears the previous save. In a two-player game, that is when both players are out.
 
 Pellet80 saves during play and when you pause. If **QUIT** warns that the latest save failed, keep playing or retry before leaving. A continued game keeps its original cabinet settings. When it ends, the next game uses your selected settings. If you still have credits, use **SET → RESTART TO APPLY** to switch immediately and clear those credits.
 
@@ -154,6 +160,7 @@ Keep the keystore and passwords private. Android requires the same signing key f
 - [src/board/](src/board/) implements the Pac-Man board and Jr. Pac-Man’s scrolling variant, with a Z80 and three-voice WSG sound.
 - [src/mappy/](src/mappy/) implements Super Pac-Man and Pac & Pal with two 6809 CPUs and eight-voice Namco 15XX sound.
 - [src/z80/](src/z80/) and [src/m6809/](src/m6809/) contain the CPU interpreters.
+- [src/roms/](src/roms/) reads ZIPs, matches chips to games and stores them.
 - [src/machine.ts](src/machine.ts) defines the shared interface. [src/games.ts](src/games.ts) selects a machine for each game.
 - [src/app/](src/app/) handles the picker, controls, settings and local storage. [android/](android/) contains the WebView shell, which uses only Android platform APIs.
 

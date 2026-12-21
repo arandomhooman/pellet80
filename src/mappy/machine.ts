@@ -122,6 +122,14 @@ export function readHighTable(ram: Uint8Array, kind: MappyKind): HighTable | nul
   return validateHighTable(entries, kind);
 }
 
+/** `v` is the 40 bytes of a valid BEST-5 table, as a snapshot holds the factory one. */
+function isTableBytes(v: unknown, kind: MappyKind): v is number[] {
+  if (!Array.isArray(v) || v.length !== TABLE_BYTES || !v.every((b) => Number.isInteger(b) && b >= 0 && b <= 255)) return false;
+  const ram = new Uint8Array(0x2000);
+  ram.set(v, tableBase(kind));
+  return readHighTable(ram, kind) !== null;
+}
+
 /** Write a validated five-entry BEST-5 table into main CPU RAM for `kind`, including each entry's padding or 0xFF
  *  terminator byte. */
 export function writeHighTable(ram: Uint8Array, kind: MappyKind, table: HighTable) {
@@ -174,6 +182,8 @@ interface GameMap {
   /** Lives left of the player up, counting the one being played and dropping when the next one starts (the meaning
    *  the Pac-Man board's has); `started`: a life of this game has started. */
   lives(r: Uint8Array, started: boolean): number;
+  /** The player waiting still has lives (in a two-player game). */
+  otherIn(r: Uint8Array): boolean;
   /** The current player's and the other player's scores. */
   scores(r: Uint8Array): [number, number];
   /** Player 1's score is the current player's. */
@@ -232,6 +242,7 @@ const SUPERPAC: GameMap = {
   // 0x1007: the whole count until the first life starts, then the lives in reserve: it drops on the first maze
   // frame of each life, and not at a round clear
   lives: (r, started) => r[0x1007] + (started ? 1 : 0),
+  otherIn: (r) => r[0x1047] !== 0,   // the same count in the other player's block: they are between lives
   // the current player's block 0x1000-0x103F, the other's 0x1040-0x107F (swapped at each turn change)
   scores: (r) => [scoreBE(r, 0x1000), scoreBE(r, 0x1040)],
   p1Current: (r) => r[0x1084] === 0,
@@ -284,6 +295,8 @@ const PACNPAL: GameMap = {
   level: (r) => Math.max(1, r[0x1168]),
   // 0x1175 counts the life in play; it drops a little after a death
   lives: (r) => r[0x1175],
+  // the same count in the other player's block; before P2's first turn (bit 5) that block is the last game's
+  otherIn: (r) => (r[0x1023] & 0x20) !== 0 || r[0x19a4] !== 0,
   // the current player's data 0x1151-0x11FF, the other's at 0x1980+ (swapped at each turn change, 0xE5E2)
   scores(r) {
     // The other block belongs to the previous game until P2 starts (bit 5 clears).
@@ -412,7 +425,7 @@ export class MappyMachine implements Machine {
   /** A life of the game being played has started (its first maze frame): Super Pac-Man's lives count changes then. */
   private lifeStarted = false;
   /** The high score as last read other than 0 (holdHigh), as the program set it at boot (setHigh(0)), and the factory
-   *  40-byte BEST-5 table captured once `settled` (never stored in snapshots; kept across restore()). */
+   *  40-byte BEST-5 table captured once `settled` (snapshots carry it, so that a saved game needs no boot first). */
   private lastHigh = 0;
   private bootHigh = 0;
   private bootTable: Uint8Array | null = null;
@@ -655,6 +668,8 @@ export class MappyMachine implements Machine {
     const r = this.board.ram;
     return this.map.inGame(r) && this.players === 2 && !(r[0x1023] & 0x20) && r[0x1175] > 0 && r[0x1041] === 1;
   }
+  /** Two players, and the one waiting has lives left. */
+  get otherPlayerIn(): boolean { return this.booted && this.players === 2 && this.map.otherIn(this.board.ram); }
   /** The maze is played (not while SKIP runs: no game events then). */
   get inMaze(): boolean { return this.booted && this.skipT < 0 && this.map.inMaze(this.board.ram); }
   /** Active letter-input phase of the name-entry screen. */
@@ -753,12 +768,16 @@ export class MappyMachine implements Machine {
   events(): readonly GameEvent[] { return this.seen.update(this.board.ram, this.board.snd, this.inMaze); }
 
   snapshot(): MappyMachineSnapshot {
+    const factory = this.bootTable && Array.from(this.bootTable);
     return {
       kind: this.kind, rom: this.romCrc, board: this.board.snapshot(), booted: this.booted, bootRun: this.bootRun,
       sinceBoot: this.sinceBoot, frames: this.frames, lastHigh: this.lastHigh, bootHigh: this.bootHigh,
-      lifeStarted: this.lifeStarted,
+      lifeStarted: this.lifeStarted, ...(isTableBytes(factory, this.kind) && { bootTable: factory }),
     };
   }
+
+  /** A save from before snapshots carried the factory table needs a boot, which reads it from the program. */
+  continuesCold(snap: unknown): boolean { return !!(snap as MappyMachineSnapshot | null)?.bootTable; }
 
   /** Put a snapshot back. The machine's part is checked first and the board checks its own in full; a damaged one,
    *  another game's or another version's throws and leaves the machine as it was. The game events under way in it
@@ -769,7 +788,8 @@ export class MappyMachine implements Machine {
     const score = (v: unknown) => count(v) && (v as number) <= SCORE_MAX[this.kind];
     if (!s || typeof s !== 'object' || s.kind !== this.kind || s.rom !== this.romCrc || typeof s.booted !== 'boolean' ||
         !count(s.bootRun) || s.bootRun > 2 || !count(s.sinceBoot) || !count(s.frames) || !score(s.lastHigh) ||
-        !score(s.bootHigh) || typeof s.lifeStarted !== 'boolean' || !s.board || typeof s.board !== 'object') {
+        !score(s.bootHigh) || typeof s.lifeStarted !== 'boolean' || !s.board || typeof s.board !== 'object' ||
+        (s.bootTable !== undefined && !isTableBytes(s.bootTable, this.kind))) {
       throw new Error('damaged snapshot');
     }
     this.board.restore(s.board);
@@ -780,6 +800,7 @@ export class MappyMachine implements Machine {
     this.frames = s.frames;
     this.lastHigh = s.lastHigh;
     this.bootHigh = s.bootHigh;
+    if (s.bootTable) this.bootTable = Uint8Array.from(s.bootTable);
     // Both Super versions seed every factory row with that boot's bonus threshold.
     // Rebuild the score bytes even for older saves made with different DIP settings.
     if (this.kind === 'superpac' && this.bootTable) {
@@ -814,6 +835,8 @@ export interface MappyMachineSnapshot {
   lastHigh: number;
   bootHigh: number;
   lifeStarted: boolean;
+  /** The factory BEST-5 table's 40 bytes. Saves from v1.2.1 and earlier have none. */
+  bootTable?: number[];
 }
 
 /** Making and recognising the Super Pac-Man board's machines (src/games.ts uses it for each of its games). */

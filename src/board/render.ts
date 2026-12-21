@@ -1,6 +1,6 @@
 // Draws the board's picture from its memory: the 28x36 tilemap (0x4000-0x47FF, rotated 180 deg when flip latch
 // 0x5003 is set) and the 8 hardware sprites (0x4FF0-0x4FFF + 0x5060-0x506F), through src/board/gfx.ts.
-import { tileCanvas, spriteCanvas, drawText } from './gfx.ts';
+import { clearGfxCache, tileCanvas, spriteCanvas, drawText } from './gfx.ts';
 import { screenX, screenY, DRAW_ORDER, WRAP_DY, CLIP_TOP, CLIP_BOTTOM, type HwSprite } from './spritepos.ts';
 import type { Board } from './board.ts';
 
@@ -85,7 +85,12 @@ const PAUSE_ROW = 20, PAUSE_COL = 11, PAUSE_TEXT = 'PAUSED';
 
 let layer: TileLayer | null = null;
 let jrLayer: JrLayer | null = null;
-export function resetRenderCache() { layer = null; jrLayer = null; }
+/** Forget every picture kept: the layers, and the tiles and sprites they are made of. */
+export function resetRenderCache() {
+  layer = null;
+  jrLayer = null;
+  clearGfxCache();
+}
 
 /** Undo the IRQ's two RLCAs (0x00E4-0x0111): hardware sprite byte back to ROM sprite code. */
 export const hwToRomCode = (b: number): number => ((b >> 2) | (b << 6)) & 0xff;

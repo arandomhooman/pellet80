@@ -1,18 +1,26 @@
 // Moving through the game picker, SETTINGS and MANAGE ROMS with a gamepad or the arrow keys: the D-pad, the stick or
 // an arrow key moves the focus between the top screen's controls, worked out from where they sit (src/menu-nav.ts),
 // and A presses the focused one (Enter and Space press it through the browser). The focus shows only while a pad or
-// the keyboard is in use: a touch hides it (src/style.css: html.navfocus).
+// the keyboard is in use: a touch hides it (src/style.css: html.navfocus). On a TV, whose remote has no other keys, the
+// bar under the game is worked the same way whenever no game is being played.
 import type { Dir } from '../input.ts';
 import { HoldRepeat, nearest, step, type Box } from '../menu-nav.ts';
-import { pickerEl, romsEl, settingsEl } from './dom.ts';
+import { isTv } from './android.ts';
+import { barEl, contBtn, p1Btn, coinBtn, pauseBtn, pickerEl, romsEl, settingsEl } from './dom.ts';
 
 const SCREENS = [romsEl, pickerEl, settingsEl];
+
+/** On a TV the arrows and OK work the bar, but in play they steer and are the game's button, and in the power-on
+ *  self-test OK skips it (src/app/bar.ts: syncUi keeps data-bar). */
+const barInUse = (): boolean => isTv() && ['attract', 'paused', 'test'].includes(document.body.dataset.bar ?? '');
 
 /** The screen on top, which takes the pad and the arrow keys: MANAGE ROMS opens over the picker; SETTINGS opens
  *  alone. Null in the game. */
 function topScreen(): HTMLElement | null {
-  return SCREENS.find((s) => !s.hidden) ?? null;
+  return SCREENS.find((s) => !s.hidden) ?? (barInUse() ? barEl : null);
 }
+/** The arrows and OK move and press a focus now, instead of playing the game. */
+export const menuOpen = (): boolean => topScreen() !== null;
 
 // ---- the focus shown, while a pad or the keyboard is in use
 let shown = false;
@@ -35,11 +43,13 @@ const controls = (screen: HTMLElement): HTMLElement[] => [...screen.querySelecto
 const boxOf = (el: HTMLElement): Box => el.getBoundingClientRect();
 
 /** Where the focus starts on a screen that opens: the card of the game played last on the picker (else the first
- *  game ready to play), the first setting a tap can change on SETTINGS, the first control elsewhere. */
+ *  game ready to play), the first setting a tap can change on SETTINGS, the next thing to press on a TV's bar (RESUME,
+ *  CONT, 1P with a credit in, COIN), the first control elsewhere. */
 function startControl(screen: HTMLElement, list: HTMLElement[]): HTMLElement | undefined {
   const first = (sel: string) => list.find((el) => el.matches(sel));
   if (screen === pickerEl) return first('[data-game].last') ?? first('[data-game]:not(.empty)') ?? list[0];
   if (screen === settingsEl) return first('.row .val') ?? list[0];
+  if (screen === barEl) return [pauseBtn, contBtn, p1Btn, coinBtn].find((b) => list.includes(b)) ?? list[0];
   return list[0];
 }
 
@@ -48,7 +58,7 @@ function startControl(screen: HTMLElement, list: HTMLElement[]): HTMLElement | u
 const lastFocus = new Map<HTMLElement, { el: HTMLElement; x: number; y: number }>();
 
 const screenOf = (el: Element | null): HTMLElement | null =>
-  (el && SCREENS.find((s) => s.contains(el))) ?? null;
+  (el && [...SCREENS, barEl].find((s) => s.contains(el))) ?? null;
 
 /** The column up and down keep to (src/menu-nav.ts: step), while the focus is on `goalEl`. */
 let goalEl: HTMLElement | null = null;
@@ -162,6 +172,8 @@ function sync() {
   }
   const top = topScreen();
   if (top !== wasTop) {
+    // play goes on: OK is the game's button now, and must not press the bar's
+    if (wasTop === barEl && active instanceof HTMLElement && barEl.contains(active)) active.blur();
     repeat.release();
     const fresh = !!top && !wasOpen.includes(top);
     if (fresh) lastFocus.delete(top!);   // a screen that opens starts afresh, also when the pad comes later
@@ -210,7 +222,8 @@ export function wireMenus() {
     });
   });
   const watch = new MutationObserver(sync);
-  for (const s of SCREENS) {
+  if (isTv()) showFocus(true);   // a remote is all there is
+  for (const s of isTv() ? [...SCREENS, barEl] : SCREENS) {
     watch.observe(s, { attributes: true, attributeFilter: ['hidden', 'disabled'], childList: true, subtree: true });
   }
   sync();

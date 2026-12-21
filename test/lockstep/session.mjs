@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { join } from 'node:path';
-import { importRomBuffers } from '../../src/board/romset.ts';
+import { importRomBuffers } from '../../src/roms/romset.ts';
 import { createMachine } from '../../src/games.ts';
 import { DEFAULT_SETTINGS } from '../../src/settings.ts';
 

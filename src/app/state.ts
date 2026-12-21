@@ -4,7 +4,7 @@ import { loadSettings, type Settings } from '../settings.ts';
 import { LiveSound } from '../stream-audio.ts';
 import { Confirm, type UiState } from '../ui.ts';
 import type { Machine } from '../machine.ts';
-import type { ChipPool } from '../board/romset.ts';
+import type { ChipPool } from '../roms/romset.ts';
 import { store } from './storage.ts';
 
 /** The physical switches and the app options: the SETTINGS screen sets them (saved at once). The machine reads its
@@ -98,13 +98,15 @@ export const BUTTON_TOUCH = 1, BUTTON_KEY = 2, BUTTON_PAD = 4;
 const heldParts: (() => void)[] = [];
 export const onReleaseHeld = (release: () => void) => { heldParts.push(release); };
 
-/** Let go of everything held: the game's button from every source, the D-pad, a swipe under way. For whatever can
- *  end a press without its release ever arriving: the window losing focus (MainActivity's call too) or being hidden,
- *  and a game switch. A control that still follows a pointer would wait for that pointer forever, and take no other
- *  press. */
+/** Let go of everything held: the game's button from every source, the D-pad, a swipe under way, the start switches
+ *  (test mode holds them). For whatever can end a press without its release ever arriving: the window losing focus
+ *  (MainActivity's call too) or being hidden, and a game switch. A control that still follows a pointer would wait for
+ *  that pointer forever, and take no other press. */
 export function releaseHeld() {
   session.button = 0;
   session.padDir = -1;
+  session.machine?.holdStart(1, false);
+  session.machine?.holdStart(2, false);
   for (const release of heldParts) release();
 }
 

@@ -2,7 +2,8 @@
 import { backAction } from '../ui.ts';
 import { holdSoundForFocus, releaseSoundHold, setPaused } from './cabinet.ts';
 import { ensureLoop, restartClock } from './clock.ts';
-import { byoHelpEl, pickerEl, romsEl, settingsEl } from './dom.ts';
+import { redrawLost } from './crt.ts';
+import { byoHelpEl, canvas, pickerEl, romsEl, settingsEl } from './dom.ts';
 import { setByoHelp, showPicker } from './picker.ts';
 import { closeRoms } from './roms.ts';
 import { saveGame, saveHigh } from './saves.ts';
@@ -80,6 +81,7 @@ export function wireLifecycle() {
       ensureLoop();
     }
   });
+  canvas.addEventListener('contextrestored', redrawLost);
   addEventListener('pagehide', () => {
     saveHigh();
     saveGame();

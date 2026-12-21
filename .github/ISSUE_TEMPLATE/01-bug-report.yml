@@ -48,7 +48,7 @@ body:
     attributes:
       label: Pellet80 version
       description: Tap SET and scroll down to BUILD. If Pellet80 won’t open, check Android’s App info.
-      placeholder: 1.2.0 or a commit ID
+      placeholder: 1.3.0 or a commit ID
     validations:
       required: true
   - type: input

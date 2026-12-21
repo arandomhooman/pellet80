@@ -61,24 +61,25 @@ export function stepBoard(m: Machine) {
   if (event !== null) buzz(event);
 
   onBoot();
-  // The game-over banner precedes attract by several seconds. Retire the previous life immediately.
+  // The game-over banner precedes attract by several seconds. Retire the previous life immediately, unless the other
+  // player still has lives: the last save is then all there is of the game until their turn is under way.
   // Pac & Pal can go straight into the next player's start tune without leaving the game.
   if (m.inGame && !session.testSession && !m.skipping) {
     if (m.startingTurn && !wasStartingTurn) {
       dropSave();
       saveGame();
-    } else if ((wasPlaying || wasStartingTurn) && !m.playing && !m.startingTurn) {
+    } else if ((wasPlaying || wasStartingTurn) && !m.playing && !m.startingTurn && !m.otherPlayerIn) {
       dropSave();
     }
   }
   if (m.inNameEntry !== wasInNameEntry) {
     if (m.inNameEntry) {
       // entering name entry: centre the stick carried from maze play, let go of any held touch/button, and drop the
-      // stale pre-death RESUME LEVEL save now rather than waiting for attract
+      // stale pre-death RESUME LEVEL save now rather than waiting for attract (kept while the other player is still in)
       m.dir = -1;
       session.dirPulse = 0;
       releaseHeld();
-      if (m.booted && !session.testSession) dropSave();
+      if (m.booted && !session.testSession && !m.otherPlayerIn) dropSave();
       saveHigh();
       syncUi();
     } else {

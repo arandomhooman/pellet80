@@ -1,7 +1,7 @@
 // Just enough zip for the import tests: read the entries of a user's ROM zip and write a smaller zip from some of
 // them (stored, no compression). Used only to build partial ROM sets in a temp folder for the app's own importer.
 import { inflateRawSync } from 'node:zlib';
-import { crc32 } from '../../src/board/zip.ts';
+import { crc32 } from '../../src/roms/zip.ts';
 
 /** The file entries of a zip: { name, crc, data }. */
 export function readZip(buf) {

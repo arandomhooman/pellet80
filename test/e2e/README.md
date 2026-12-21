@@ -62,6 +62,12 @@ The focus check uses the development build and `superpac.zip`. It simulates wind
 node test/e2e/focus.mjs --roms ../roms --b ../p80-builds/head-dev
 ```
 
+The TV check uses the development build and `superpac.zip`. It imports, plays, pauses, quits and continues with a TV remote’s keys alone. It prints `TV CHECK OK` on success.
+
+```sh
+node test/e2e/tv.mjs --roms ../roms --b ../p80-builds/head-dev
+```
+
 The scaling check uses `pacman.zip` and `superpac.zip`. It launches Chrome at different device scale factors and checks whole-number scaling against screenshots. It prints `SCALING EXACT` on success.
 
 ```sh

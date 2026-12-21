@@ -1,11 +1,11 @@
 // Lockstep check of the Pac-Man board (src/board/board.ts: Pac-Man, Ms. Pac-Man, Pac-Man Plus) against MAME 0.289's
 // per-frame reference dumps of its pacman driver. See README.md here. Run:
 //   node test/lockstep/pac.ts --roms <dir with the ROM zips> --dumps <dumps dir> [options]
-// The ROM zips are read at run time through the app's own import (src/board/romset.ts); nothing derived from them is
+// The ROM zips are read at run time through the app's own import (src/roms/romset.ts); nothing derived from them is
 // kept.
 import { createBoard, FRAME_T, VBL_T, WATCHDOG_FRAMES, type Board, type BoardSnapshot } from '../../src/board/board.ts';
 import { PacMachine } from '../../src/board/machine.ts';
-import { buildGamePack, importRomBuffers, type ChipPool, type PacGameKind, type RomViews } from '../../src/board/romset.ts';
+import { buildGamePack, importRomBuffers, type ChipPool, type PacGameKind, type RomViews } from '../../src/roms/romset.ts';
 import { DEFAULT_SETTINGS } from '../../src/settings.ts';
 import type { Z80State } from '../../src/z80/z80.mjs';
 

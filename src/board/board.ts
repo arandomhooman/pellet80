@@ -18,7 +18,7 @@
 // (onSoundWrite), so the synthesizer can apply each one at MAME's sample (src/board/worklet-core.ts).
 import { createZ80, type Z80, type Z80State } from '../z80/z80.mjs';
 import type { GameKind } from '../machine.ts';
-import { applySpeedupPatch, type RomViews } from './romset.ts';
+import { applySpeedupPatch, type RomViews } from '../roms/romset.ts';
 import { WSG_ENABLE } from './worklet-core.ts';
 
 export const LINE_T = 192, FRAME_T = 264 * LINE_T, VBL_T = 224 * LINE_T;

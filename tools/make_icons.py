@@ -1,5 +1,5 @@
 """Generate Pellet80's launcher icons (legacy and round PNGs, the adaptive icon's foreground VectorDrawable), the SVG
-and 512 px icons in assets/icons, and the Fastlane store icon.
+and 512 px icons in assets/icons, the Fastlane store icon, and the banner that stands for the app on a TV's home screen.
 Run: python tools/make_icons.py
 
 Original geometric design (108x108 adaptive-icon canvas, 66 dp safe zone):
@@ -124,13 +124,13 @@ def render(size, to_units, bg_shape):
     return rows
 
 
-def write_png(path, size, rows):
+def write_png(path, size, rows, height=None):
     def chunk(t, d):
         return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
     with open(path, 'wb') as f:
         f.write(
             b'\x89PNG\r\n\x1a\n'
-            + chunk(b'IHDR', struct.pack('>IIBBBBB', size, size, 8, 6, 0, 0, 0))
+            + chunk(b'IHDR', struct.pack('>IIBBBBB', size, height or size, 8, 6, 0, 0, 0))
             + chunk(b'IDAT', zlib.compress(b''.join(rows), 9))
             + chunk(b'IEND', b'')
         )
@@ -144,6 +144,35 @@ def legacy(size, round_mask):
     else:
         shape = lambda u, v: in_rounded_rect(u, v, 18, 18, 90, 90, 9)
     return render(size, to_units, shape)
+
+
+LETTERS = {
+    'P': ('111111.', '11...11', '11...11', '11...11', '111111.', '11.....', '11.....'),
+    'E': ('1111111', '11.....', '11.....', '111111.', '11.....', '11.....', '1111111'),
+    'L': ('11.....', '11.....', '11.....', '11.....', '11.....', '11.....', '1111111'),
+    'T': ('111111.', '..11...', '..11...', '..11...', '..11...', '..11...', '..11...'),
+    '8': ('.11111.', '11...11', '11...11', '.11111.', '11...11', '11...11', '.11111.'),
+    '0': ('..111..', '.1..11.', '11...11', '11...11', '11...11', '.11..1.', '..111..'),
+}
+
+
+def tv_banner():
+    """The 320x180 banner: the icon's maze corner over the name, on black."""
+    w, h, art, cell, name = 320, 180, 104, 4, 'PELLET80'
+    rows = [bytearray([0]) + bytearray(BLACK + (255,)) * w for _ in range(h)]
+    left = (w - art) // 2
+    corner = render(art, lambda p: 18 + p * 72 / art, lambda u, v: True)
+    for y, row in enumerate(corner):
+        rows[14 + y][1 + 4 * left:1 + 4 * (left + art)] = row[1:]
+    x0, y0 = (w - (8 * len(name) - 1) * cell) // 2, 134
+    for i, ch in enumerate(name):
+        for r, line in enumerate(LETTERS[ch]):
+            for c, on in enumerate(line):
+                if on == '1':
+                    x = x0 + (8 * i + c) * cell
+                    for y in range(y0 + r * cell, y0 + (r + 1) * cell):
+                        rows[y][1 + 4 * x:1 + 4 * (x + cell)] = bytes(YELLOW + (255,)) * cell
+    return w, h, [bytes(r) for r in rows]
 
 
 VECTOR = '''<?xml version="1.0" encoding="utf-8"?>
@@ -222,4 +251,8 @@ if __name__ == '__main__':
     fastlane_img = os.path.join(ROOT, 'fastlane', 'metadata', 'android', 'en-US', 'images')
     os.makedirs(fastlane_img, exist_ok=True)
     write_png(os.path.join(fastlane_img, 'icon.png'), 512, icon512)
+    folder = os.path.join(RES, 'drawable-xhdpi')
+    os.makedirs(folder, exist_ok=True)
+    w, h, rows = tv_banner()
+    write_png(os.path.join(folder, 'tv_banner.png'), w, rows, h)
     print('Pellet80 icons (including 512x512 Fastlane icon) written')

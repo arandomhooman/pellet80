@@ -311,12 +311,12 @@ body.land.nopad.hasfire #pad { display: grid; }
 #picker .pick-resume:active { color: #000; background: #ffff00; }
 #picker #pickJr, #byoHelp .hl-jr { color: #ff9955; }
 #picker #pickPal { color: #c8a2ff; }
-/* Short screens use tighter buttons. Landscape phones put them side by side. */
+/* Short screens use tighter buttons. Landscape phones and TVs (540 px high) put them side by side. */
 @media (max-height: 900px) {
   #picker .pick-inner { gap: 14px; }
   #picker .pick-game > [data-game] { min-height: 58px; padding: 8px 14px; gap: 6px; }
 }
-@media (max-height: 520px) and (min-aspect-ratio: 1/1) {
+@media (max-height: 560px) and (min-aspect-ratio: 1/1) {
   #picker .pick-inner {
     flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 10px; max-width: 760px;
   }
@@ -377,7 +377,7 @@ body.land.nopad.hasfire #pad { display: grid; }
    ring a little way out from the control, clear of its border and fill, shown only while a pad or the keyboard is in
    use (html.navfocus); a touch takes it away. The margin keeps a control scrolled into view clear of the screen's
    edge. */
-html.navfocus #dip :focus, html.navfocus #roms :focus, html.navfocus #picker :focus {
+html.navfocus #dip :focus, html.navfocus #roms :focus, html.navfocus #picker :focus, html.navfocus #bar :focus {
   outline: 3px solid #ffffff; outline-offset: 3px;
 }
 html:not(.navfocus) #dip :focus, html:not(.navfocus) #roms :focus, html:not(.navfocus) #picker :focus { outline: none; }

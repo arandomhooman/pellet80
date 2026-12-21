@@ -36,12 +36,12 @@
 import { readFileSync, readdirSync, existsSync, statSync, writeFileSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { PerformanceObserver } from 'node:perf_hooks';
-import { unzip } from '../../src/board/zip.ts';
+import { unzip } from '../../src/roms/zip.ts';
 import { N15xxSynthCore, N15XX_GAIN } from '../../src/mappy/n15xx-core.ts';
 import { n15xxWords, n15xxWrite } from '../../src/mappy/sound.ts';
 import { WsgSynthCore, WSG_ENABLED } from '../../src/board/worklet-core.ts';
 import { PacMachine } from '../../src/board/machine.ts';
-import { buildGamePack, importRomBuffers, isGameReady } from '../../src/board/romset.ts';
+import { buildGamePack, importRomBuffers, isGameReady } from '../../src/roms/romset.ts';
 import { DEFAULT_SETTINGS } from '../../src/settings.ts';
 
 // ---- arguments ----------------------------------------------------------------------------------------------------

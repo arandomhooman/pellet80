@@ -126,13 +126,13 @@ export const VIEWPORTS = {
 
 // ---------------------------------------------------------------- one page in a fresh browser context
 export class Page {
-  static async open(chrome, url, { viewport = VIEWPORTS.phone, fakeAudio = false, logEvents = false } = {}) {
+  static async open(chrome, url, { viewport = VIEWPORTS.phone, fakeAudio = false, logEvents = false, tv = false } = {}) {
     const { cdp } = chrome;
     const { browserContextId } = await cdp.send('Target.createBrowserContext', { disposeOnDetach: true });
     const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank', browserContextId });
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
     const p = new Page(cdp, sessionId, targetId, browserContextId, url);
-    await p.setup(viewport, { fakeAudio, logEvents });
+    await p.setup(viewport, { fakeAudio, logEvents, tv });
     return p;
   }
 

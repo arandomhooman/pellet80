@@ -4,12 +4,12 @@ import { Confirm } from '../ui.ts';
 import {
   CHIP_SPECS, GAME_CHIPS, SUPERPAC_MIDWAY, hasAnyGameChips, importRomBuffers, missingChips, neededChips, type ChipId,
   type ChipPool,
-} from '../board/romset.ts';
+} from '../roms/romset.ts';
 import {
   STORE_TIMEOUT_MS, clearAllRoms, loadChipPool, removeChips, removeGameRoms, saveChipPool,
-} from '../board/romstore.ts';
+} from '../roms/romstore.ts';
 import { ALL_GAMES, type GameKind } from '../machine.ts';
-import { importStatus, versionsReady, type Tone } from '../romtext.ts';
+import { importStatus, versionsReady, type Tone } from '../roms/romtext.ts';
 import { byoStatusEl, importBtn, make, manageBtn, romInput, romsEl } from './dom.ts';
 import { updateGestureExclusion } from './layout.ts';
 import { gameClass, gameLabel, syncPickerUi } from './picker.ts';
@@ -98,7 +98,7 @@ export function loadStoredRoms(patienceMs: number): Promise<void> {
 // ---- import
 /** Import the chosen files. They are matched into a copy of the chip pool first; only the new chips found go into
  *  the pool and the device store, so a REMOVE or CLEAR ALL confirmed while the files were read stands. The status
- *  line then says what happened (src/romtext.ts). */
+ *  line then says what happened (src/roms/romtext.ts). */
 async function importRomFiles(files: FileList | null) {
   if (!files || !files.length) return;
   setStatus('CHECKING ROMS...', '');

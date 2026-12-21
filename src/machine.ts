@@ -4,7 +4,7 @@
 // implements it (the Pac-Man board: PacMachine in src/board/machine.ts; the Super Pac-Man board: MappyMachine in
 // src/mappy/machine.ts), and src/games.ts makes the machine for a game.
 // Board-neutral, with no runtime imports, so the boards and the app can both use it.
-import type { ChipPool } from './board/romset.ts';
+import type { ChipPool } from './roms/romset.ts';
 import type { WsgFrame, WsgRegTuple } from './board/worklet-core.ts';
 import type { HighTable } from './highscore.ts';
 import type { Settings } from './settings.ts';
@@ -104,6 +104,9 @@ export interface Machine {
   readonly playing: boolean;
   /** A player handoff with a valid snapshot, before the next maze starts. */
   readonly startingTurn?: boolean;
+  /** A two-player game goes on after the player up goes out: the other one still has lives. Left out by a board whose
+   *  `playing` holds until both are out. */
+  readonly otherPlayerIn?: boolean;
   /** A service skip must never be captured halfway through. */
   readonly skipping?: boolean;
   /** The maze is being played, not an intermission or the steps between levels: game events count only then. */
@@ -154,6 +157,9 @@ export interface Machine {
   // ---- picture, lamps, sound, game events
   /** Draw the picture, SCREEN_W x SCREEN_H in the context's transform; `paused` adds PAUSED. */
   render(ctx: CanvasRenderingContext2D, paused: boolean): void;
+  /** The browser lost the canvases the machine draws from (src/app/crt.ts: redrawLost): make them again. Left out by a
+   *  machine that keeps none between frames. */
+  forgetPicture?(): void;
   /** The 1P and 2P start lamps, as the program lights them. */
   readonly lamps: readonly [boolean, boolean];
   /** What the sound driver needs once, before the first frame. */
@@ -166,6 +172,10 @@ export interface Machine {
   // ---- saved games
   /** The whole machine as plain JSON data, for a saved game. */
   snapshot(): unknown;
+  /** `snap` has all this machine needs to go on from a cold start, without running its program up to the title screen
+   *  first (restore() still checks it in full). False for older saves of the Super Pac-Man board's games, which lack
+   *  the factory BEST-5 table. */
+  continuesCold(snap: unknown): boolean;
   /** Put a snapshot back. A damaged one, or another game's, throws and leaves the machine as it was. The game events
    *  under way in it count as already seen. */
   restore(snap: unknown): void;
