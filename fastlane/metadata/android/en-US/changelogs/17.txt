@@ -1,0 +1,4 @@
+- Play on Android TV with just the remote. Importing ROMs there needs a file manager app.
+- CONT in the game list opens your saved game at once.
+- Two-player saves last until both players are out, and finished games no longer offer CONT.
+- Fixed a missing picture after a graphics crash, stuck start buttons and a false ZIP warning.
